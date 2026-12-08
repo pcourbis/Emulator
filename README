@@ -42,10 +42,12 @@ Cette dernière permet :
 de lancer l’exécution (bouton RUN)
 de faire du pas à pas en mode stoppé (STEP)
 de la stopper (bouton STOP qui remplace le bouton STEP en mode RUN)
+de poser un point d’arrêt (BREAK, qui devient « Clr Brk » pour l’enlever)
 de forcer la mise à jour de l’écran (Update DSP)
 de quitter l’émulateur (QUIT)
 de « réveiller » la HP (sortie du mode SHUTDOWN)
 de dumper les informations calculées (DUMP). Ceci est fait automatiquement lorsqu’on quitte l’émulateur.
+d’activer ou non le relâchement automatique des touches (case « Autorelease keys », en bas de la fenêtre)
 Au dessus de la rangée de bouton, est affiché le code désassemblé en cours d’éexécution (adresse, instruction).
 
 Sous la rangée de bouton sont affichés une décompilation du sysRPL en cours d’exécution (symbole si il est connu et séquence héxadécimale).
@@ -54,7 +56,7 @@ Enfin on trouve la valeur des différents registres (PC, D0, D1...).
 
 Pour D0 et D1, la zone mémoire pointée est elle aussi affichée.
 
-En cliquant sur le carré à gauche d’un registre, il est possible d’en éditer la valeur.
+En cliquant sur le carré à gauche d’un registre, il est possible d’en éditer la valeur (voir « Modification des registres » plus bas).
 
 Lorsque la calculatrice a fonctionné un certain temps, il est possible de convertir les banques de données en une version lisible à l’aide du programme « decompile ».
 
@@ -445,7 +447,7 @@ Changelog
 
 Juin 2024 : ajout de déclarations explicites et d’includes pour éviter les warnings à la compilation, augmentation de la zone mémoire de stockage des commentaires, ajout d’une fonction « AUTORELEASE » sur les touches (sauf la touche [ON] et les combinaisons de touches avec [ON]) pour éviter d’avoir à reclicker pour les désactiver (option à la compilation : AUTORELEASE_KEYS dans interface.h, activée par défaut). ATTENTION : cette fonctionnalité empêche certains menus (MATRIX...) de fonctionner.
 
-Décembre 2026 : corrections issues d'une revue du code, options --zoom et --max-zoom, zoom entier pour la calculatrice, texte lissé (Xft), accélération du mode Run, format des fichiers .db indépendant du système, documentation des outils (voir les sections ci-dessus), case à cocher « Autorelease keys » dans la fenêtre de supervision.
+Décembre 2026 : corrections issues d'une revue du code, options --zoom et --max-zoom, zoom entier pour la calculatrice, texte lissé (Xft), accélération du mode Run, format des fichiers .db indépendant du système, documentation des outils (voir les sections ci-dessus), case à cocher « Autorelease keys » dans la fenêtre de supervision, fenêtre de saisie (OK / CANCEL, curseur, flèches, contrôle des chiffres), modification de tous les registres, correction du tracé de courbes (mode décimal).
 
 TODO
 

@@ -56,12 +56,16 @@ Cette dernière permet :
 - de lancer l'exécution (bouton **Run**) ;
 - de faire du pas à pas en mode stoppé (**Step**) ;
 - de la stopper (bouton **Stop**, qui remplace le bouton Step en mode Run) ;
+- de poser un point d'arrêt (**Break**, qui devient **Clr Brk** pour
+  l'enlever) ;
 - de forcer la mise à jour de l'écran (**Update DSP**) ;
 - de quitter l'émulateur (**Quit**) ;
 - de « réveiller » la HP, c'est-à-dire de la sortir du mode SHUTDOWN
   (**Wakeup**) ;
 - de dumper les informations calculées (**Dump**). Ceci est fait
-  automatiquement lorsqu'on quitte l'émulateur.
+  automatiquement lorsqu'on quitte l'émulateur ;
+- d'activer ou non le relâchement automatique des touches (case
+  **Autorelease keys**, en bas de la fenêtre).
 
 Au-dessus de la rangée de boutons est affiché le code désassemblé en cours
 d'exécution (adresse, instruction).
@@ -72,7 +76,8 @@ des différents registres (PC, D0, D1...). Pour D0 et D1, la zone mémoire
 pointée est elle aussi affichée.
 
 En cliquant sur le carré à gauche d'un registre, il est possible d'en éditer
-la valeur.
+la valeur (voir « Modification des registres » dans
+[Utilisation de l'émulateur](#utilisation-de-lémulateur)).
 
 Lorsque la calculatrice a fonctionné un certain temps, il est possible de
 convertir les banques de données en une version lisible à l'aide du programme
@@ -473,7 +478,9 @@ ou **[PROTÉGÉ]**, ils ne sont pas corrigés à ce jour.
 et `--max-zoom`, zoom entier pour la calculatrice, texte lissé (Xft),
 accélération du mode Run, format des fichiers `.db` indépendant du système,
 documentation des outils (voir les sections ci-dessus), case à cocher
-« Autorelease keys » dans la fenêtre de supervision.
+« Autorelease keys » dans la fenêtre de supervision, fenêtre de saisie
+(OK / CANCEL, curseur, flèches, contrôle des chiffres), modification de tous
+les registres, correction du tracé de courbes (mode décimal).
 
 **Juin 2024 :** ajout de déclarations explicites et d'includes pour éviter les
 warnings à la compilation, augmentation de la zone mémoire de stockage des
