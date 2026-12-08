@@ -1,0 +1,22 @@
+# Fichiers de travail locaux, à ne pas publier
+
+# ROM de la HP48 (protégée par le droit d'auteur) et base de données
+rom
+*.db
+*.db_r
+*.db_w
+
+# Binaires et objets
+*.exe
+*.o
+
+# Résultats des outils
+Dump_*
+Book/
+Book_S/
+Objects
+NewEntries.a
+types
+types.res
+Debug.dbg
+get
