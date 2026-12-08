@@ -46,8 +46,9 @@ de lancement, deux fenêtres s'affichent :
 
 - une représentation de la HP48 avec son écran et son clavier. Les touches du
   clavier sont cliquables : 1 clic pour enfoncer la touche. Elle est relâchée
-  automatiquement au RTI suivant (AUTORELEASE, voir plus bas), sauf la touche
-  [ON] qui se relâche par un second clic ;
+  automatiquement au RTI suivant (AUTORELEASE, case à cocher en bas de la
+  fenêtre de supervision, voir plus bas), sauf la touche [ON] qui se relâche
+  par un second clic ;
 - une fenêtre de supervision.
 
 Cette dernière permet :
@@ -307,6 +308,39 @@ instruction est quand même exécutée, commentée et enregistrée dans la base.
 Tout est redessiné à l'arrêt (Stop, breakpoint) et pendant une saisie. En pas
 à pas, chaque instruction est affichée.
 
+**Modification des registres :** un clic sur la case à gauche d'un registre
+ouvre une petite fenêtre au-dessus du désassemblage (de même pour le bouton
+Break : « Set breakpoint »).
+
+| Registre | Saisie |
+|---|---|
+| PC (« Jump to address »), D0, D1, RSTK | 5 chiffres hexadécimaux |
+| A, B, C, D, R0 à R4 | 16 chiffres hexadécimaux (cadrés à droite si moins) |
+| OUTPUT / INPUT / P | 3 / 4 / 1 chiffres hexadécimaux |
+| CARRY, HST (MP SR SB XM), STATUS (bits 15 à 0) | binaire |
+| Cycles | décimal |
+| Mode | boutons Hexadecimal / Decimal / Cancel |
+| Interrupts | boutons Enabled / Disabled / Cancel |
+
+Pour Mode et Interrupts, le bouton en vidéo inverse (valeur actuelle au
+départ) se choisit au clavier : flèches ou Tab pour changer, Entrée ou
+Espace pour valider, Échap pour abandonner. Les lignes des modules mémoire
+(0 à 5) ne sont pas modifiables. La nouvelle valeur est rappelée dans la
+zone de désassemblage.
+
+Pour les valeurs numériques, la fenêtre contient un champ d'édition et les
+boutons OK et CANCEL :
+
+- seuls les chiffres de la base sont acceptés (0-9, A-F ou a-f en
+  hexadécimal, 0-9 en décimal, 0-1 en binaire), sans dépasser la taille du
+  registre ; les minuscules sont converties en majuscules ;
+- la valeur proposée est sélectionnée : taper un chiffre la remplace,
+  Backspace ou Suppr l'effacent, une flèche permet de la modifier ;
+- le curseur clignote ; flèches gauche/droite, Début, Fin ou un clic dans le
+  champ le déplacent ; Backspace efface à gauche, Suppr à droite ; quand le
+  champ est plein, la frappe remplace le chiffre sous le curseur ;
+- Entrée ou OK valide, Échap ou CANCEL abandonne.
+
 ## Problèmes connus (emulator)
 
 Relevés lors d'une revue du code en décembre 2026. Sauf mention **[CORRIGÉ]**
@@ -426,8 +460,10 @@ ou **[PROTÉGÉ]**, ils ne sont pas corrigés à ce jour.
 - certaines fonctions ne marchent pas pour une raison inconnue : le réglage de
   la date/heure ;
 - la fonctionnalité AUTORELEASE est incompatible avec certains menus (MATRIX,
-  PLOT...). Elle est activée à la compilation (`AUTORELEASE_KEYS` dans
-  `interface.h`) ; pour la désactiver, mettre cette ligne en commentaire et
+  PLOT...). Elle est activée par défaut et se désactive à tout moment en
+  décochant la case « Autorelease keys » en bas de la fenêtre de supervision : les
+  touches se relâchent alors par un second clic. Pour la supprimer
+  complètement, mettre en commentaire `AUTORELEASE_KEYS` dans `interface.h` et
   recompiler.
 
 ### Changelog
@@ -435,7 +471,8 @@ ou **[PROTÉGÉ]**, ils ne sont pas corrigés à ce jour.
 **Décembre 2026 :** corrections issues d'une revue du code, options `--zoom`
 et `--max-zoom`, zoom entier pour la calculatrice, texte lissé (Xft),
 accélération du mode Run, format des fichiers `.db` indépendant du système,
-documentation des outils (voir les sections ci-dessus).
+documentation des outils (voir les sections ci-dessus), case à cocher
+« Autorelease keys » dans la fenêtre de supervision.
 
 **Juin 2024 :** ajout de déclarations explicites et d'includes pour éviter les
 warnings à la compilation, augmentation de la zone mémoire de stockage des

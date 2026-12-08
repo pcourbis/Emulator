@@ -2,6 +2,9 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <ctype.h>
+#include <sys/select.h>
+#include <sys/time.h>
 #include <X11/Xlib.h>
 #include <X11/Xft/Xft.h>
 #include "db.h"
@@ -277,8 +280,19 @@ Window w;
 
 #define BOTTOMMRG		ZOOM(20)
 
+/* Options line (check boxes) under the texts */
+#ifdef AUTORELEASE_KEYS
+#define OPTIONSVMRG		ZOOM(10)
+#define OPTIONSSTART	(TEXTSTART + ALLTEXTHEIGTH + OPTIONSVMRG)
+#define OPTIONSHEIGTH	(OPTIONSVMRG + TEXTHEIGTH)
+#define CHECKSIZE		ZOOM(8)
+#define CHECKMRG		ZOOM(2)		/* gap between the frame and the tick */
+#define CHECKLABELWIDTH	ZOOM(110)	/* 16 characters of 6 points + margin */
+#else
+#define OPTIONSHEIGTH	0
+#endif
 
-#define CONTROLHEIGTH	(TEXTSTART + ALLTEXTHEIGTH + BOTTOMMRG /* +... */ )
+#define CONTROLHEIGTH	(TEXTSTART + ALLTEXTHEIGTH + OPTIONSHEIGTH + BOTTOMMRG)
 
 
 Window Control;
@@ -288,6 +302,12 @@ Window Control;
 	Window AllTexts;
 		Window Boxes[TEXTNLINES];
 		Window TextLines[TEXTNLINES];
+#ifdef AUTORELEASE_KEYS
+	Window AutoreleaseBox = 0;
+	Window AutoreleaseLabel = 0;
+
+int Autorelease = 1;
+#endif
 
 char desasslinestext[DESASSNLINE][1000];
 unsigned char DrawBoxes[TEXTNLINES];
@@ -457,6 +477,39 @@ int i;
 	PlcDrawCenteredString(mydisplay, Buttons[i], mygc, COMMANDBTN,
 				COMMANDHEIGTH,ButtonTxt[i]);
 }
+
+#ifdef AUTORELEASE_KEYS
+void PushTextIntoLineTextBuffer();
+
+/* Check box : empty frame, filled square inside when ticked */
+void RefreshAutorelease()
+{
+	if(AutoreleaseBox == 0) return;
+
+	XClearWindow(mydisplay, AutoreleaseBox);
+	if(Autorelease)
+	{
+		XSetFunction(mydisplay, mygc, GXset);
+		XFillRectangle(mydisplay, AutoreleaseBox, mygc, CHECKMRG, CHECKMRG,
+						CHECKSIZE-2*CHECKMRG, CHECKSIZE-2*CHECKMRG);
+	}
+
+	XClearWindow(mydisplay, AutoreleaseLabel);
+	PlcDrawString(AutoreleaseLabel, 0, TextBaseline(TEXTHEIGTH), "Autorelease keys");
+}
+
+static int TreatAutorelease(Window w)
+{
+	if(AutoreleaseBox == 0 || (w != AutoreleaseBox && w != AutoreleaseLabel))
+		return 0;
+
+	Autorelease = !Autorelease;
+	RefreshAutorelease();
+	PushTextIntoLineTextBuffer(Autorelease ? "\n--> Autorelease on\n"
+										   : "\n--> Autorelease off\n");
+	return 1;
+}
+#endif
 
 void RefreshButtons()
 {
@@ -681,6 +734,21 @@ void PlcCreateControlWindow()
 
 		strcpy(textlinestext[i], "");
 	}
+
+#ifdef AUTORELEASE_KEYS
+	/* the label is clickable too */
+	AutoreleaseBox = XCreateSimpleWindow(mydisplay, Control,
+			DESASSHMRG, OPTIONSSTART + (TEXTHEIGTH-CHECKSIZE)/2,
+			CHECKSIZE, CHECKSIZE, CBORDER, black, white);
+	XSelectInput(mydisplay, AutoreleaseBox, ButtonPressMask | ExposureMask);
+	XMapWindow(mydisplay, AutoreleaseBox);
+
+	AutoreleaseLabel = XCreateSimpleWindow(mydisplay, Control,
+			DESASSHMRG + CHECKSIZE + 2*CBORDER + BOXHMRG, OPTIONSSTART,
+			CHECKLABELWIDTH, TEXTHEIGTH, 0, black, white);
+	XSelectInput(mydisplay, AutoreleaseLabel, ButtonPressMask | ExposureMask);
+	XMapWindow(mydisplay, AutoreleaseLabel);
+#endif
 
 	XSelectInput(mydisplay, Control, KeyPressMask | ExposureMask |
 									 StructureNotifyMask);
@@ -1258,6 +1326,7 @@ Window box;
 {
 	unsigned long int v;
 	char buffer[100];
+	int i;
 
 	if(box == Boxes[REGISTERS_PC])
 	{
@@ -1274,174 +1343,14 @@ Window box;
 		return;
 	}
 
-	if(box == Boxes[REGISTERS_CYCLES])
+	/* the other registers : edited by em.c */
+	if(box != 0) for(i=0; i<TEXTNLINES; ++i)
 	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_D0])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_D1])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_A])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_B])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_C])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_D])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_R0])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_R1])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_R2])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_R3])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_R4])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK7])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK6])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK5])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK4])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK3])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK2])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK1])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_RSTK0])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_OUTPUT])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_INPUT])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_CARRY])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_P])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_HST])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_STATUS])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_MODE])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_INTER])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_M0])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_M1])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_M2])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_M3])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_M4])
-	{
-		return;
-	}
-
-	if(box == Boxes[REGISTERS_M5])
-	{
-		return;
+		if(DrawBoxes[i] && box == Boxes[i])
+		{
+			EditRegister(i);
+			return;
+		}
 	}
 }
 
@@ -1556,6 +1465,526 @@ void ClearGraphicScreen()
 						0, 0, SCREENWIDTH, SCREENHEIGTH);
 }
 
+/* Events that only keep the windows up to date (redraw, iconification) :
+   handled the same way in the main loop and in the input dialog */
+static void HandleWindowEvent(XEvent *ev)
+{
+	switch(ev->type)
+	{
+		case Expose:
+			if(ev->xexpose.count!=0) break;
+
+			if(ev->xexpose.window == hp48)
+			{
+				oldannstate = -1; DisplayAnnunciators();
+				DisplayScreen();
+				RedrawKeys();
+			}
+			else
+			if(ev->xexpose.window == Control)
+			{
+				RefreshButtons();
+				WriteDesassText();
+				RefreshTextText();
+#ifdef AUTORELEASE_KEYS
+				RefreshAutorelease();
+#endif
+			}
+#ifdef AUTORELEASE_KEYS
+			else
+			if(ev->xexpose.window == AutoreleaseBox ||
+			   ev->xexpose.window == AutoreleaseLabel)
+			{
+				RefreshAutorelease();
+			}
+#endif
+			break;
+
+		case UnmapNotify:
+			if(ev->xunmap.window == Control)
+			{
+				ControlIconified = 1;
+			}
+			break;
+
+		case MapNotify:
+			if(ev->xmap.window == Control)
+			{
+				ControlIconified = 0;
+			}
+			break;
+
+		case MappingNotify:
+			XRefreshKeyboardMapping(&ev->xmapping);
+			break;
+	}
+}
+
+/* ------------------------------------------------------------------------
+   Hexadecimal input dialog (Jump to address, Set breakpoint...) : a small
+   window over the disassembly area, with an edit field, an OK and a
+   CANCEL button. The field accepts only hexadecimal digits ; the cursor
+   blinks and may be moved with the arrows, Home, End or the mouse.
+   At first, the default value is selected : typing a digit replaces it.
+   ------------------------------------------------------------------------ */
+
+#define DLGMRG			ZOOM(10)
+#define DLGWIDTH		ZOOM(260)
+#define DLGLABELY		DLGMRG
+#define DLGFIELDY		(DLGLABELY + TEXTHEIGTH + ZOOM(6))
+#define DLGFIELDHEIGTH	ZOOM(14)
+#define DLGFIELDWIDTH	(DLGWIDTH - 2*DLGMRG - 2*CBORDER)
+#define DLGTEXTX		ZOOM(3)
+#define DLGBTNY			(DLGFIELDY + DLGFIELDHEIGTH + 2*CBORDER + ZOOM(10))
+#define DLGBTNWIDTH		ZOOM(80)
+#define DLGHEIGTH		(DLGBTNY + COMMANDHEIGTH + 2*CBORDER + DLGMRG)
+#define DLGBLINKMS		500
+#define DLGMAXLEN		100
+
+static Window Dialog = 0, DialogLabel, DialogField, DialogOK, DialogCancel;
+
+static void CreateDialog()
+{
+	int x = DESASSHMRG + (DESASSWIDTH - DLGWIDTH) / 2;
+	int y = DESASSVMARGIN + (DESASSHEIGTH - DLGHEIGTH) / 2;
+
+	if(Dialog != 0) return;
+
+	Dialog = XCreateSimpleWindow(mydisplay, Control, x, y,
+					DLGWIDTH, DLGHEIGTH, CBORDER, black, white);
+	DialogLabel = XCreateSimpleWindow(mydisplay, Dialog, DLGMRG, DLGLABELY,
+					DLGWIDTH - 2*DLGMRG, TEXTHEIGTH, 0, black, white);
+	DialogField = XCreateSimpleWindow(mydisplay, Dialog, DLGMRG, DLGFIELDY,
+					DLGFIELDWIDTH, DLGFIELDHEIGTH, CBORDER, black, white);
+	DialogOK = XCreateSimpleWindow(mydisplay, Dialog,
+					DLGWIDTH/2 - ZOOM(10) - DLGBTNWIDTH - 2*CBORDER, DLGBTNY,
+					DLGBTNWIDTH, COMMANDHEIGTH, CBORDER, black, white);
+	DialogCancel = XCreateSimpleWindow(mydisplay, Dialog,
+					DLGWIDTH/2 + ZOOM(10), DLGBTNY,
+					DLGBTNWIDTH, COMMANDHEIGTH, CBORDER, black, white);
+
+	XSelectInput(mydisplay, Dialog, KeyPressMask | ExposureMask);
+	XSelectInput(mydisplay, DialogLabel, KeyPressMask | ExposureMask);
+	XSelectInput(mydisplay, DialogField,
+					KeyPressMask | ExposureMask | ButtonPressMask);
+	XSelectInput(mydisplay, DialogOK,
+					KeyPressMask | ExposureMask | ButtonPressMask);
+	XSelectInput(mydisplay, DialogCancel,
+					KeyPressMask | ExposureMask | ButtonPressMask);
+
+	XMapSubwindows(mydisplay, Dialog);	/* shown with Dialog only */
+}
+
+/* Buttons of the choice dialog (ChooseValue) : created on demand, mapped
+   only while used (the field, OK and CANCEL are then unmapped) */
+#define DLGMAXCHOICES	4
+#define DLGCHOICEGAP	ZOOM(10)
+
+static Window DialogChoices[DLGMAXCHOICES];
+static int DialogChoiceWidth;
+
+static void CreateChoiceButtons(int n)
+{
+	int i, x;
+
+	if(n > DLGMAXCHOICES) n = DLGMAXCHOICES;
+
+	DialogChoiceWidth = (DLGWIDTH - 2*DLGMRG - (n-1)*DLGCHOICEGAP) / n
+						- 2*CBORDER;
+
+	for(i=0, x=DLGMRG; i<n; ++i, x += DialogChoiceWidth + 2*CBORDER + DLGCHOICEGAP)
+	{
+		if(DialogChoices[i] == 0)
+		{
+			DialogChoices[i] = XCreateSimpleWindow(mydisplay, Dialog,
+						x, DLGBTNY, DialogChoiceWidth, COMMANDHEIGTH,
+						CBORDER, black, white);
+			XSelectInput(mydisplay, DialogChoices[i],
+						KeyPressMask | ExposureMask | ButtonPressMask);
+		}
+		else
+		{
+			XMoveResizeWindow(mydisplay, DialogChoices[i],
+						x, DLGBTNY, DialogChoiceWidth, COMMANDHEIGTH);
+		}
+	}
+}
+
+/* Width in pixels of the n first characters of s */
+static int PlcTextWidth(const char *s, int n)
+{
+	if(myxftfont != NULL)
+	{
+		XGlyphInfo g;
+		XftTextExtents8(mydisplay, myxftfont, (const FcChar8 *)s, n, &g);
+		return g.xOff;
+	}
+	return XTextWidth(myfontstruct, s, n);
+}
+
+static void DrawDialogField(char *buf, int pos, int sel, int cursoron)
+{
+	int len = strlen(buf);
+	int cw = ZOOM(1) < 1 ? 1 : ZOOM(1);
+
+	XClearWindow(mydisplay, DialogField);
+	PlcDrawString(DialogField, DLGTEXTX, TextBaseline(DLGFIELDHEIGTH), buf);
+
+	if(sel && len > 0)	/* selected text is shown in reverse video */
+	{
+		XSetFunction(mydisplay, mygc, GXxor);
+		XFillRectangle(mydisplay, DialogField, mygc,
+					DLGTEXTX - ZOOM(1), ZOOM(2),
+					PlcTextWidth(buf, len) + 2*ZOOM(1),
+					DLGFIELDHEIGTH - 2*ZOOM(2));
+	}
+
+	if(cursoron)
+	{
+		XSetFunction(mydisplay, mygc, sel ? GXxor : GXset);
+		XFillRectangle(mydisplay, DialogField, mygc,
+					DLGTEXTX + PlcTextWidth(buf, pos) - cw/2, ZOOM(2),
+					cw, DLGFIELDHEIGTH - 2*ZOOM(2));
+	}
+	XFlush(mydisplay);
+}
+
+static void DrawDialog(char *question, char *buf, int pos, int sel, int cursoron)
+{
+	XClearWindow(mydisplay, DialogLabel);
+	PlcDrawString(DialogLabel, 0, TextBaseline(TEXTHEIGTH), question);
+
+	XClearWindow(mydisplay, DialogOK);
+	XSetFunction(mydisplay, mygc, GXset);
+	PlcDrawCenteredString(mydisplay, DialogOK, mygc, DLGBTNWIDTH,
+					COMMANDHEIGTH, "OK");
+
+	XClearWindow(mydisplay, DialogCancel);
+	XSetFunction(mydisplay, mygc, GXset);
+	PlcDrawCenteredString(mydisplay, DialogCancel, mygc, DLGBTNWIDTH,
+					COMMANDHEIGTH, "CANCEL");
+
+	DrawDialogField(buf, pos, sel, cursoron);
+}
+
+/* Wait for an X event at most ms milliseconds : 1 if one is pending */
+static int WaitXEvent(int ms)
+{
+	fd_set fds;
+	struct timeval tv;
+	int fd = ConnectionNumber(mydisplay);
+
+	XFlush(mydisplay);
+	if(XPending(mydisplay)) return 1;
+
+	FD_ZERO(&fds);
+	FD_SET(fd, &fds);
+	tv.tv_sec = ms / 1000;
+	tv.tv_usec = (ms % 1000) * 1000;
+
+	return select(fd+1, &fds, NULL, NULL, &tv) > 0 && XPending(mydisplay);
+}
+
+/* Is c one of the allowed digits ? (letters in uppercase in digits) */
+static int AllowedDigit(int c, const char *digits)
+{
+	c = toupper((unsigned char)c);
+	return c != '\0' && strchr(digits, c) != NULL;
+}
+
+/* Ask for an hexadecimal value of at most maxlen digits (uppercase in
+   answer). Returns 1 if validated (OK or Return), 0 if cancelled (CANCEL
+   or Escape). answer must hold maxlen+1 characters. */
+int EditHexValue(char *question, char *answer, char *def, int maxlen)
+{
+	return EditValue(question, answer, def, maxlen, HEX_DIGITS);
+}
+
+/* Same with any set of digits (HEX_DIGITS, DEC_DIGITS, BIN_DIGITS...) */
+int EditValue(char *question, char *answer, char *def, int maxlen, char *digits)
+{
+	char buf[DLGMAXLEN+1];
+	int len, pos, i, best, d;
+	int sel;			/* default value still selected */
+	int cursoron = 1;
+	int result = -1;
+	XEvent ev;
+	KeySym key;
+	char text[10];
+	int n;
+
+	if(maxlen > DLGMAXLEN) maxlen = DLGMAXLEN;
+
+	/* keep only the allowed digits of the default value */
+	for(len=0, i=0; def[i] != '\0' && len < maxlen; ++i)
+	{
+		if(AllowedDigit(def[i], digits)) buf[len++] = toupper((unsigned char)def[i]);
+	}
+	buf[len] = '\0';
+	pos = len;
+	sel = (len > 0);
+
+	CreateDialog();
+	XMapRaised(mydisplay, Dialog);
+	DrawDialog(question, buf, pos, sel, cursoron);
+
+	while(result < 0)
+	{
+		if(!WaitXEvent(DLGBLINKMS))
+		{
+			cursoron = !cursoron;		/* nothing happened : blink */
+			DrawDialogField(buf, pos, sel, cursoron);
+			continue;
+		}
+
+		XNextEvent(mydisplay, &ev);
+
+		switch(ev.type)
+		{
+			case Expose:
+				if(ev.xexpose.window == Dialog || ev.xexpose.window == DialogLabel
+				|| ev.xexpose.window == DialogField || ev.xexpose.window == DialogOK
+				|| ev.xexpose.window == DialogCancel)
+				{
+					if(ev.xexpose.count == 0)
+						DrawDialog(question, buf, pos, sel, cursoron);
+				}
+				else HandleWindowEvent(&ev);
+				break;
+
+			case ButtonPress:
+				if(ev.xbutton.window == DialogOK) result = 1;
+				else
+				if(ev.xbutton.window == DialogCancel) result = 0;
+				else
+				if(ev.xbutton.window == DialogField)
+				{
+					/* cursor on the nearest character boundary */
+					best = 0;
+					for(i=0; i<=len; ++i)
+					{
+						d = abs(DLGTEXTX + PlcTextWidth(buf, i) - ev.xbutton.x);
+						if(i==0 || d < abs(DLGTEXTX + PlcTextWidth(buf, best) - ev.xbutton.x))
+							best = i;
+					}
+					pos = best;
+					sel = 0;
+				}
+				else XBell(mydisplay, 0);	/* the dialog is modal */
+				break;
+
+			case KeyPress:
+				n = XLookupString(&ev.xkey, text, sizeof(text)-1, &key, 0);
+
+				switch(key)
+				{
+					case XK_Return: case XK_KP_Enter:
+						result = 1;
+						break;
+
+					case XK_Escape:
+						result = 0;
+						break;
+
+					case XK_Left: case XK_KP_Left:
+						if(sel) pos = 0; else if(pos > 0) --pos;
+						sel = 0;
+						break;
+
+					case XK_Right: case XK_KP_Right:
+						if(!sel && pos < len) ++pos;
+						sel = 0;
+						break;
+
+					case XK_Home: case XK_KP_Home:
+						pos = 0; sel = 0;
+						break;
+
+					case XK_End: case XK_KP_End:
+						pos = len; sel = 0;
+						break;
+
+					case XK_BackSpace:
+						if(sel) { len = pos = 0; buf[0] = '\0'; sel = 0; break; }
+						if(pos == 0) { XBell(mydisplay, 0); break; }
+						memmove(buf+pos-1, buf+pos, len-pos+1);
+						--pos; --len;
+						break;
+
+					case XK_Delete: case XK_KP_Delete:
+						if(sel) { len = pos = 0; buf[0] = '\0'; sel = 0; break; }
+						if(pos == len) { XBell(mydisplay, 0); break; }
+						memmove(buf+pos, buf+pos+1, len-pos);
+						--len;
+						break;
+
+					default:
+						if(n != 1) break;	/* Shift, Ctrl... alone */
+
+						if(!AllowedDigit(text[0], digits))
+						{
+							XBell(mydisplay, 0);
+							break;
+						}
+						if(sel)		/* replaces the selected default value */
+						{
+							len = pos = 0; buf[0] = '\0'; sel = 0;
+						}
+						if(pos < len && len == maxlen)	/* full : overwrite */
+						{
+							buf[pos++] = toupper((unsigned char)text[0]);
+						}
+						else
+						if(len < maxlen)		/* insert */
+						{
+							memmove(buf+pos+1, buf+pos, len-pos+1);
+							buf[pos++] = toupper((unsigned char)text[0]);
+							++len;
+						}
+						else XBell(mydisplay, 0);
+						break;
+				}
+				break;
+
+			default:
+				HandleWindowEvent(&ev);
+				break;
+		}
+
+		/* after an action, the cursor is shown at once */
+		cursoron = 1;
+		DrawDialogField(buf, pos, sel, cursoron);
+	}
+
+	XUnmapWindow(mydisplay, Dialog);
+	WriteDesassText();		/* the disassembly was hidden by the dialog */
+	XFlush(mydisplay);
+
+	strcpy(answer, result ? buf : "");
+	return result;
+}
+
+static void DrawChoices(char *question, char **labels, int n, int focus)
+{
+	int i;
+
+	XClearWindow(mydisplay, DialogLabel);
+	PlcDrawString(DialogLabel, 0, TextBaseline(TEXTHEIGTH), question);
+
+	for(i=0; i<n; ++i)
+	{
+		XClearWindow(mydisplay, DialogChoices[i]);
+		XSetFunction(mydisplay, mygc, GXset);
+		PlcDrawCenteredString(mydisplay, DialogChoices[i], mygc,
+					DialogChoiceWidth, COMMANDHEIGTH, labels[i]);
+		if(i == focus)	/* keyboard choice in reverse video */
+		{
+			XSetFunction(mydisplay, mygc, GXxor);
+			XFillRectangle(mydisplay, DialogChoices[i], mygc,
+					0, 0, DialogChoiceWidth, COMMANDHEIGTH);
+		}
+	}
+	XFlush(mydisplay);
+}
+
+/* Ask to choose between n buttons (at most DLGMAXCHOICES) ; def is the
+   button initially selected for the keyboard (arrows, Tab, Return).
+   Returns the index of the chosen button, -1 if Escape. */
+int ChooseValue(char *question, char **labels, int n, int def)
+{
+	int i, focus = def, result = -2;
+	XEvent ev;
+	KeySym key;
+	char text[10];
+
+	if(n > DLGMAXCHOICES) n = DLGMAXCHOICES;
+	if(focus < 0 || focus >= n) focus = 0;
+
+	CreateDialog();
+	CreateChoiceButtons(n);
+
+	XUnmapWindow(mydisplay, DialogField);
+	XUnmapWindow(mydisplay, DialogOK);
+	XUnmapWindow(mydisplay, DialogCancel);
+	for(i=0; i<n; ++i) XMapWindow(mydisplay, DialogChoices[i]);
+	XMapRaised(mydisplay, Dialog);
+	DrawChoices(question, labels, n, focus);
+
+	while(result == -2)
+	{
+		XNextEvent(mydisplay, &ev);
+
+		switch(ev.type)
+		{
+			case Expose:
+				if(ev.xexpose.window == DialogLabel || ev.xexpose.window == Dialog)
+				{
+					if(ev.xexpose.count == 0) DrawChoices(question, labels, n, focus);
+					break;
+				}
+				for(i=0; i<n; ++i)
+				{
+					if(ev.xexpose.window == DialogChoices[i]) break;
+				}
+				if(i<n)
+				{
+					if(ev.xexpose.count == 0) DrawChoices(question, labels, n, focus);
+				}
+				else HandleWindowEvent(&ev);
+				break;
+
+			case ButtonPress:
+				for(i=0; i<n; ++i)
+				{
+					if(ev.xbutton.window == DialogChoices[i]) result = i;
+				}
+				if(result == -2) XBell(mydisplay, 0);	/* modal */
+				break;
+
+			case KeyPress:
+				XLookupString(&ev.xkey, text, sizeof(text)-1, &key, 0);
+
+				switch(key)
+				{
+					case XK_Return: case XK_KP_Enter: case XK_space:
+						result = focus;
+						break;
+
+					case XK_Escape:
+						result = -1;
+						break;
+
+					case XK_Left: case XK_KP_Left: case XK_ISO_Left_Tab:
+						focus = (focus + n - 1) % n;
+						break;
+
+					case XK_Right: case XK_KP_Right: case XK_Tab:
+						focus = (focus + 1) % n;
+						break;
+
+					default:
+						break;
+				}
+				DrawChoices(question, labels, n, focus);
+				break;
+
+			default:
+				HandleWindowEvent(&ev);
+				break;
+		}
+	}
+
+	XUnmapWindow(mydisplay, Dialog);
+	for(i=0; i<n; ++i) XUnmapWindow(mydisplay, DialogChoices[i]);
+	XMapWindow(mydisplay, DialogField);
+	XMapWindow(mydisplay, DialogOK);
+	XMapWindow(mydisplay, DialogCancel);
+	WriteDesassText();		/* the disassembly was hidden by the dialog */
+	XFlush(mydisplay);
+
+	return result;
+}
+
 int ProcessXEventsIfNecessary()
 {
 	XEvent myevent;
@@ -1572,44 +2001,19 @@ int ProcessXEventsIfNecessary()
 		switch(myevent.type)
 		{
 			case Expose:
-				if(myevent.xexpose.count==0 && myevent.xexpose.window == hp48)
-				{
-					oldannstate = -1; DisplayAnnunciators();
-					DisplayScreen();
-					RedrawKeys();
-				}
-				else
-				if(myevent.xexpose.count==0 &&
-								myevent.xexpose.window == Control)
-				{
-					RefreshButtons();
-					WriteDesassText();
-					RefreshTextText();
-				}
-				break;
-
 			case UnmapNotify:
-				if(myevent.xunmap.window == Control)
-				{
-					ControlIconified = 1;
-				}
-				break;
-
 			case MapNotify:
-				if(myevent.xmap.window == Control)
-				{
-					ControlIconified = 0;
-				}
-				break;
-
 			case MappingNotify:
-				XRefreshKeyboardMapping(&myevent.xmapping);
+				HandleWindowEvent(&myevent);
 				break;
 
 			case ButtonPress:
 				TreatKey(myevent.xbutton.window);
 				if(ControlIconified == 0) TreatBox(myevent.xbutton.window);
 				if(ControlIconified == 0) TreatButton(myevent.xbutton.window);
+#ifdef AUTORELEASE_KEYS
+				if(ControlIconified == 0) TreatAutorelease(myevent.xbutton.window);
+#endif
 				break;
 
 			case KeyPress:

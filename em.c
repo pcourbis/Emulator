@@ -1,5 +1,6 @@
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -1060,7 +1061,7 @@ void Execute_0F()
 	Comment_IA("rti", (unsigned long int)0, 0);
 	fprintf(stderr, "Warning : rti used at %05lX\n", Registre_PC);
    #ifdef AUTORELEASE_KEYS
-	AutoreleaseKeys();
+	if(Autorelease) AutoreleaseKeys();
    #endif
 	DB_NLA(Registre_PC, 1);
 	rtn = PopRstk();
@@ -6186,71 +6187,244 @@ int v;
 	return 24 + (l-4)*5+c;
 }
 
-int getachar()
-{
-	int c;
-	while((c=ProcessXEventsIfNecessary())==0)
-		;
-
-	return c;
-}
-
-void em_gettext(question, answer, def)
-char *question, *answer;
+/* Ask for an address (5 hexadecimal digits) in the input dialog.
+   Returns 0 if cancelled or empty. */
+int getaddr(txt, v, def)
+char *txt;
+unsigned long int *v;
 char *def;
 {
-	int c;
-	int i;
-	char buffer[1000];
+	char buffer[100];
+	int ok;
 	int deferred = DeferDrawing;
 
 	/* interactive input : draw immediately, even while running */
 	FlushDeferredDrawing();
 	DeferDrawing = 0;
 
-	strcpy(answer, def);
-	i = strlen(answer);
+	ok = EditHexValue(txt, buffer, def, 5);
 
-	sprintf(buffer, "%s%s_", question, answer);
-	WriteTextIntoTextWidgets(STATUS_MESSAGES, buffer);
-
-	while((c=getachar())!=13)
-	{
-		if(c<' '||c>=127) switch(c)
-		{
-			case 8: /* BACKSPACE: */
-			case 127: /* delete */
-				--i; if(i<0) i=0;
-
-			default:
-				break;
-		}
-		else
-		{
-			answer[i++] = c;
-		}
-		answer[i]='\0';
-
-		sprintf(buffer, "%s%s_", question, answer);
-		WriteTextIntoTextWidgets(STATUS_MESSAGES, buffer);
-	}
-	WriteTextIntoTextWidgets(STATUS_MESSAGES, "");
 	DeferDrawing = deferred;
+
+	return ok && sscanf(buffer, "%lx", v) == 1;
 }
 
-int getaddr(txt, v, def)
-char *txt;
-unsigned long int *v;
-char *def;
+/* ------------------------------------------------------------------------
+   Edition of the registers : click on the box at the left of a register
+   in the control window (PC is handled by interface.c : Jump to address)
+   ------------------------------------------------------------------------ */
+
+/* Input dialog with immediate drawing ; 0 if cancelled or empty */
+static int AskDigits(char *question, char *answer, char *def, int maxlen,
+						char *digits)
 {
-	char buffer[1000];
+	int ok;
+	int deferred = DeferDrawing;
+
+	FlushDeferredDrawing();
+	DeferDrawing = 0;
+	ok = EditValue(question, answer, def, maxlen, digits);
+	DeferDrawing = deferred;
+
+	return ok && answer[0] != '\0';
+}
+
+static int AskChoice(char *question, char **labels, int n, int def)
+{
 	int r;
+	int deferred = DeferDrawing;
 
-	em_gettext(txt, buffer, def);
+	FlushDeferredDrawing();
+	DeferDrawing = 0;
+	r = ChooseValue(question, labels, n, def);
+	DeferDrawing = deferred;
 
-	r = sscanf(buffer, "%lx", v);
+	return r;
+}
 
-	return (r==1);
+/* Value of at most ndigits hexadecimal digits */
+static int AskHex(char *question, unsigned long int *v, int ndigits)
+{
+	char def[32], answer[32];
+
+	sprintf(def, "%0*lX", ndigits, *v);
+	if(!AskDigits(question, answer, def, ndigits, HEX_DIGITS)) return 0;
+	*v = strtoul(answer, NULL, 16);
+	return 1;
+}
+
+/* Value of at most nbits binary digits */
+static int AskBin(char *question, unsigned long int *v, int nbits)
+{
+	char def[40], answer[40];
+	int i;
+
+	for(i=0; i<nbits; ++i)
+	{
+		def[i] = ((*v >> (nbits-1-i)) & 1) ? '1' : '0';
+	}
+	def[nbits] = '\0';
+	if(!AskDigits(question, answer, def, nbits, BIN_DIGITS)) return 0;
+	*v = strtoul(answer, NULL, 2);
+	return 1;
+}
+
+/* 64 bits register (16 nibbles) : edited as a string, so that it does not
+   depend on the size of long. Fewer digits are right aligned. */
+static int AskRegister(char *question, struct Register *r)
+{
+	char def[17], answer[17];
+	int i, n;
+
+	for(i=0; i<16; ++i)
+	{
+		def[i] = "0123456789ABCDEF"[r->qu[15-i]];
+	}
+	def[16] = '\0';
+	if(!AskDigits(question, answer, def, 16, HEX_DIGITS)) return 0;
+
+	n = strlen(answer);
+	for(i=0; i<16; ++i)		/* qu[0] : last digit typed */
+	{
+		r->qu[i] = (i < n) ? ATOH(answer[n-1-i]) : 0;
+	}
+	return 1;
+}
+
+void EditRegister(int line)
+{
+	static char *modes[] = { "Hexadecimal", "Decimal", "Cancel" };
+	static char *inter[] = { "Enabled", "Disabled", "Cancel" };
+	char question[100], answer[32], def[32];
+	struct Register *reg = NULL;
+	unsigned long int v;
+	int r, i;
+
+	DisplayState();		/* the default values are the current ones */
+
+	switch(line)
+	{
+		case REGISTERS_CYCLES:
+			sprintf(def, "%lu", CYCLES);
+			if(!AskDigits("Cycles : ", answer, def, 20, DEC_DIGITS)) return;
+			CYCLES = strtoul(answer, NULL, 10);
+			sprintf(question, "Cycles = %lu", CYCLES);
+			break;
+
+		case REGISTERS_D0:
+		case REGISTERS_D1:
+			i = (line == REGISTERS_D1);
+			sprintf(question, "D%d : ", i);
+			v = Registres_D[i];
+			if(!AskHex(question, &v, 5)) return;
+			Registres_D[i] = v;
+			sprintf(question, "D%d = %05lX", i, v);
+			break;
+
+		case REGISTERS_A: reg = &Registre_A;     strcpy(def, "A");  break;
+		case REGISTERS_B: reg = &Registre_B;     strcpy(def, "B");  break;
+		case REGISTERS_C: reg = &Registre_C;     strcpy(def, "C");  break;
+		case REGISTERS_D: reg = &Registre_D;     strcpy(def, "D");  break;
+		case REGISTERS_R0: reg = &Registres_R[0]; strcpy(def, "R0"); break;
+		case REGISTERS_R1: reg = &Registres_R[1]; strcpy(def, "R1"); break;
+		case REGISTERS_R2: reg = &Registres_R[2]; strcpy(def, "R2"); break;
+		case REGISTERS_R3: reg = &Registres_R[3]; strcpy(def, "R3"); break;
+		case REGISTERS_R4: reg = &Registres_R[4]; strcpy(def, "R4"); break;
+
+		case REGISTERS_RSTK7: case REGISTERS_RSTK6: case REGISTERS_RSTK5:
+		case REGISTERS_RSTK4: case REGISTERS_RSTK3: case REGISTERS_RSTK2:
+		case REGISTERS_RSTK1: case REGISTERS_RSTK0:
+			i = 7 - (line - REGISTERS_RSTK7);	/* as in DisplayState */
+			sprintf(question, "RSTK[%d] : ", i);
+			v = Registres_RSTK[i];
+			if(!AskHex(question, &v, 5)) return;
+			Registres_RSTK[i] = v;
+			sprintf(question, "RSTK[%d] = %05lX", i, v);
+			break;
+
+		case REGISTERS_OUTPUT:
+			v = Registre_OUT;
+			if(!AskHex("OUTPUT : ", &v, 3)) return;
+			Registre_OUT = v;
+			sprintf(question, "OUTPUT = %03lX", v);
+			break;
+
+		case REGISTERS_INPUT:
+			v = Registre_IN;
+			if(!AskHex("INPUT : ", &v, 4)) return;
+			Registre_IN = v;
+			sprintf(question, "INPUT = %04lX", v);
+			break;
+
+		case REGISTERS_CARRY:
+			v = Registre_CARRY;
+			if(!AskBin("CARRY : ", &v, 1)) return;
+			Registre_CARRY = (unsigned char)v;
+			sprintf(question, "CARRY = %lX", v);
+			break;
+
+		case REGISTERS_P:
+			v = Registre_P;
+			if(!AskHex("P : ", &v, 1)) return;
+			Registre_P = (int)v;
+			sprintf(question, "P = %lX", v);
+			break;
+
+		case REGISTERS_HST:
+			v = Registre_HST;
+			if(!AskBin("HST (MP SR SB XM) : ", &v, 4)) return;
+			Registre_HST = (unsigned char)v;
+			sprintf(question, "HST = %lX", v);
+			break;
+
+		case REGISTERS_STATUS:
+			v = Registre_STATUS;
+			if(!AskBin("STATUS (bits 15 to 0) : ", &v, 16)) return;
+			Registre_STATUS = (unsigned int)v;
+			sprintf(question, "STATUS = %04lX", v);
+			break;
+
+		case REGISTERS_MODE:
+			r = AskChoice("Arithmetic mode : ", modes, 3,
+							Mode == MODE_HEX ? 0 : 1);
+			if(r != 0 && r != 1) return;
+			Mode = (r == 0) ? MODE_HEX : MODE_DEC;
+			sprintf(question, "Mode = %s", modes[r]);
+			break;
+
+		case REGISTERS_INTER:
+			r = AskChoice("Interrupts : ", inter, 3, Interrupts_OK ? 0 : 1);
+			if(r != 0 && r != 1) return;
+			Interrupts_OK = (r == 0);
+			sprintf(question, "Interrupts = %s", inter[r]);
+			break;
+
+		default:	/* memory modules : not registers */
+			return;
+	}
+
+	if(reg != NULL)		/* A, B, C, D, R0-R4 */
+	{
+		char name[4];
+
+		strcpy(name, def);
+		sprintf(question, "%s : ", name);
+		if(!AskRegister(question, reg)) return;
+
+		sprintf(question, "%s = ", name);
+		for(i=15; i>=0; --i)
+		{
+			sprintf(question+strlen(question), "%X", reg->qu[i]);
+		}
+	}
+
+	DisplayState();
+	{
+		char msg[120];
+
+		snprintf(msg, sizeof(msg), "\n--> %s\n", question);
+		PushTextIntoLineTextBuffer(msg);
+	}
 }
 
 void ClearPendingInterrupts()

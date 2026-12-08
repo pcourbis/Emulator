@@ -9,6 +9,15 @@ extern void ClearGraphicScreen();
 extern void PlcClearAnnunciators();
 extern void PlcDisplayAnnunciators();
 extern void WriteTextIntoTextWidgets();
+/* Input dialogs (see interface.c) */
+#define HEX_DIGITS	"0123456789ABCDEF"
+#define DEC_DIGITS	"0123456789"
+#define BIN_DIGITS	"01"
+extern int EditHexValue(char *question, char *answer, char *def, int maxlen);
+extern int EditValue(char *question, char *answer, char *def, int maxlen,
+						char *digits);
+extern int ChooseValue(char *question, char **labels, int n, int def);
+extern void EditRegister(int line);	/* em.c : click on a register box */
 
 extern int DeferDrawing;	/* 1 : texts are drawn by FlushDeferredDrawing */
 extern void FlushDeferredDrawing(void);
@@ -98,4 +107,11 @@ extern int ZoomAuto;	/* --max-zoom auto : zoom computed in CreateWindows */
 
 #define INTERRUPT_HANDLER	0x0000f
 
+/* Keys pushed with the mouse are released at the next rti (but [ON]).
+   Compiled in by default ; switched on/off at run time with the
+   "Autorelease" check box of the control window. */
 #define AUTORELEASE_KEYS	1
+
+#ifdef AUTORELEASE_KEYS
+extern int Autorelease;		/* 1 : check box ticked (default) */
+#endif
