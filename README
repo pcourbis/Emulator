@@ -397,8 +397,9 @@ ou [PROTÉGÉ], ils ne sont pas corrigés à ce jour.
     calculaient toujours en hexadécimal (0x100000-a, 0xfffff-a), même en
     mode décimal (setdec). Elles suivent maintenant le mode, comme les
     mêmes instructions sur les autres champs (Bb8 à BbF) : complément à 10
-    (resp. 9) en décimal. Effet sur le tracé de courbes (y=x faux après
-    les premiers pixels) : non vérifié.
+    (resp. 9) en décimal. Le tracé de courbes (y=x faux après les
+    premiers pixels) est correct depuis (testé en décembre 2026, case
+    « Autorelease keys » décochée).
 
 14. em.c : à vérifier dans la documentation du Saturn. c+p+1 (809) et
     a=a+n / a=a-n (818) suivent le mode décimal ; sur le vrai processeur,
