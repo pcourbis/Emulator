@@ -351,6 +351,22 @@ unsigned long int *address;
 	return 1;
 }
 
+/* Open an output file of the Book directory, or stop with a clear message
+   (all the output goes there : the directory must exist) */
+FILE *OpenOutput(const char *name)
+{
+	FILE *f = fopen(name, "w");
+
+	if(f == NULL)
+	{
+		perror(name);
+		fprintf(stderr, "The directory Book must exist in the current "
+						"directory (mkdir Book).\n");
+		exit(96);
+	}
+	return f;
+}
+
 void LoadLabels()
 {
 	char name[100];
@@ -358,8 +374,13 @@ void LoadLabels()
 	unsigned long int address;
 
 	labels = (struct label *)0;
-	new_labels = fopen("Book/entries.a", "w");
+	new_labels = OpenOutput("Book/entries.a");
 	hplabs = fopen("Entries.a", "r");
+	if(hplabs == NULL)
+	{
+		fprintf(stderr, "Unable to open Entries.a\n");
+		exit(97);
+	}
 
 
 	while(GetEntry(hplabs, &address, name))
@@ -2288,40 +2309,40 @@ int main()
 	FILE *objects;
 	unsigned long int adresse;
 
-	Code     = fopen("Book/Code", "w");
-	Prefixed = fopen("Book/Prefixed", "w");
-	Asm      = fopen("Book/Asm", "w");
-	Errors   = fopen("Book/Errors", "w");
-	Xlibs    = fopen ("Book/Xlibs", "w");
+	Code     = OpenOutput("Book/Code");
+	Prefixed = OpenOutput("Book/Prefixed");
+	Asm      = OpenOutput("Book/Asm");
+	Errors   = OpenOutput("Book/Errors");
+	Xlibs    = OpenOutput("Book/Xlibs");
 
-	SB = fopen("Book/SB", "w");
-	REAL = fopen("Book/REAL", "w");
-	LONGREAL = fopen("Book/LONGREAL", "w");
-	COMPLEX = fopen("Book/COMPLEX", "w");
-	LONGCOMPLEX = fopen("Book/LONGCOMPLEX", "w");
-	CHARACTER = fopen("Book/CHARACTER", "w");
-	ARRAY = fopen("Book/ARRAY", "w");
-	LINKEDARRAY = fopen("Book/LINKEDARRAY", "w");
-	STRING = fopen("Book/STRING", "w");
-	BINARY = fopen("Book/BINARY", "w");
-	LIST = fopen("Book/LIST", "w");
-	DIRECTORY = fopen("Book/DIRECTORY", "w");
-	ALGEBRAIC = fopen("Book/ALGEBRAIC", "w");
-	UNIT = fopen("Book/UNIT", "w");
-	TAGGED = fopen("Book/TAGGED", "w");
-	GRAPHIC = fopen("Book/GRAPHIC", "w");
-	LIBRARY = fopen("Book/LIBRARY", "w");
-	BACKUP = fopen("Book/BACKUP", "w");
-	LIBRARYDATA = fopen("Book/LIBRARYDATA", "w");
-	RESERVED1 = fopen("Book/RESERVED1", "w");
-	RESERVED2 = fopen("Book/RESERVED2", "w");
-	RESERVED3 = fopen("Book/RESERVED3", "w");
-	RESERVED4 = fopen("Book/RESERVED4", "w");
-	PROGRAM = fopen("Book/PROGRAM", "w");
-	CODE = fopen("Book/CODE", "w");
-	GLOBAL = fopen("Book/GLOBAL", "w");
-	LOCAL = fopen("Book/LOCAL", "w");
-	XLIB = fopen("Book/XLIB", "w");
+	SB = OpenOutput("Book/SB");
+	REAL = OpenOutput("Book/REAL");
+	LONGREAL = OpenOutput("Book/LONGREAL");
+	COMPLEX = OpenOutput("Book/COMPLEX");
+	LONGCOMPLEX = OpenOutput("Book/LONGCOMPLEX");
+	CHARACTER = OpenOutput("Book/CHARACTER");
+	ARRAY = OpenOutput("Book/ARRAY");
+	LINKEDARRAY = OpenOutput("Book/LINKEDARRAY");
+	STRING = OpenOutput("Book/STRING");
+	BINARY = OpenOutput("Book/BINARY");
+	LIST = OpenOutput("Book/LIST");
+	DIRECTORY = OpenOutput("Book/DIRECTORY");
+	ALGEBRAIC = OpenOutput("Book/ALGEBRAIC");
+	UNIT = OpenOutput("Book/UNIT");
+	TAGGED = OpenOutput("Book/TAGGED");
+	GRAPHIC = OpenOutput("Book/GRAPHIC");
+	LIBRARY = OpenOutput("Book/LIBRARY");
+	BACKUP = OpenOutput("Book/BACKUP");
+	LIBRARYDATA = OpenOutput("Book/LIBRARYDATA");
+	RESERVED1 = OpenOutput("Book/RESERVED1");
+	RESERVED2 = OpenOutput("Book/RESERVED2");
+	RESERVED3 = OpenOutput("Book/RESERVED3");
+	RESERVED4 = OpenOutput("Book/RESERVED4");
+	PROGRAM = OpenOutput("Book/PROGRAM");
+	CODE = OpenOutput("Book/CODE");
+	GLOBAL = OpenOutput("Book/GLOBAL");
+	LOCAL = OpenOutput("Book/LOCAL");
+	XLIB = OpenOutput("Book/XLIB");
 
 	fprintf(stderr, "Pass 1 : Loading files...\n\n");
 	fflush(stderr);
@@ -2360,12 +2381,19 @@ int main()
 	fprintf(stderr, "\n\nPass 4 : Decompiling emulator objects\n\n");
 
 	objects = fopen("Objects", "r");
-	while(fscanf(objects, "%X", &adresse) == 1)
+	if(objects == NULL)
 	{
-		fprintf(stderr, "Decompiling %05X\n", adresse);
-		DecompileObject(adresse, 0, 1);
+		fprintf(stderr, "No Objects file : pass skipped\n");
 	}
-	fclose(objects);
+	else
+	{
+		while(fscanf(objects, "%X", &adresse) == 1)
+		{
+			fprintf(stderr, "Decompiling %05X\n", adresse);
+			DecompileObject(adresse, 0, 1);
+		}
+		fclose(objects);
+	}
 
 	fprintf(stderr, "\n\nPass 5 : Re-examining labels\n\n");
 

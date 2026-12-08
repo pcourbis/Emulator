@@ -15,6 +15,11 @@ struct module module[NMOD];
 
 int ActivesModules[NMOD] = { 1, 1, 1, 1, 1, 1 };
 
+/* Set when the write zone of the IO module may differ from its read zone
+   (see UpdateIO/CopyIO in em.c, which clears it). DB_WriteIO writes the
+   same value in both zones, so it leaves it unchanged. */
+int IO_W_Dirty = 1;
+
 long int old;
 
 void InitDisplay()
@@ -31,7 +36,7 @@ FILE *out;
     new = (long int) address / 0x1000;
     if(new<=old) return;
     old = new;
-    fprintf(stderr, "Current address is %05X\n", address);
+    fprintf(stderr, "Current address is %05lX\n", address);
     fflush(out);
 }
 
@@ -43,8 +48,8 @@ int j;
 	char namer[100], namew[100];
 	sprintf(namer, "%s_r", basename);
 	sprintf(namew, "%s_w", basename);
-	module[i].file_r = fopen(namer, "r+");
-	module[i].file_w = fopen(namew, "r+");
+	module[i].file_r = fopen(namer, "rb+");
+	module[i].file_w = fopen(namew, "rb+");
 
 	if(i != IO_MOD && module[i].file_w != NULL)
 	{
@@ -108,7 +113,7 @@ void DB_OpenFiles()
 	openit(DB_CARD2, CARD2_MOD);
 	openit(DB_CARD3, CARD3_MOD);
 
-	comments = fopen(COMMENTS, "r+");
+	comments = fopen(COMMENTS, "rb+");
 	fseek(comments, (long)0, 2);
 #ifdef CMT_IN_MEM
 	CommentTell = CommentEnd = ftell(comments);
@@ -215,30 +220,31 @@ void DB_CloseFiles()
 	DumpComments();
 }
 
-int DB_IsIn(infos, address, i)
-struct dbinfo infos;
-unsigned long int address;
-int i;
+/* infos is passed by address : this test is done for every access to the
+   database, copying the structure each time was expensive */
+static inline int DB_IsIn(const struct dbinfo *infos, unsigned long int address, int i)
 {
 	if(ActivesModules[i]==0) return 0;
-	if(infos.configured != CONFIGURED) return 0;
-	if(address<infos.address) return 0;
-	if(address>=(infos.address+infos.size)) return 0;
+	if(infos->configured != CONFIGURED) return 0;
+	if(address<infos->address) return 0;
+	if(address>=(infos->address+infos->size)) return 0;
 
 	return 1;
 }
 
-int DB_WhichFile(address)
-unsigned long int address;
+/* Modules may overlap : the lowest index wins, ROM last. No cache of the
+   last result here, since it would have to check the modules of higher
+   priority anyway. */
+int DB_WhichFile(unsigned long int address)
 {
 	int i;
 
 	for(i=1;i<NMOD;++i)
 	{
-		if(DB_IsIn(module[i].infos, address, i)) return i;
+		if(DB_IsIn(&module[i].infos, address, i)) return i;
 	}
 
-	if(DB_IsIn(module[ROM_MOD].infos, address, ROM_MOD)) return ROM_MOD;
+	if(DB_IsIn(&module[ROM_MOD].infos, address, ROM_MOD)) return ROM_MOD;
 
 	return NOWHERE;
 }
@@ -423,20 +429,14 @@ unsigned long int arg;
 #endif
 }
 
-int ItemIndex(address, infos)
-unsigned long int address;
-struct dbinfo infos;
+static inline long ItemIndex(unsigned long int address, const struct dbinfo *infos)
 {
-	int index;
-
-	index =  ((((address-infos.address)%infos.real_size))
-				+infos.real_size*infos.currentbank);
-
-	return index;
+	return (long)(((address-infos->address)%infos->real_size)
+				+infos->real_size*infos->currentbank);
 }
 
 
-int DB_Put(data, address, ep, infos)
+void DB_Put(data, address, ep, infos)
 #ifdef WORK_ON_DISK
 FILE *data;
 #endif
@@ -445,7 +445,7 @@ struct dbe *data;
 #endif
 unsigned long int address;
 struct dbe *ep;
-struct dbinfo infos;
+const struct dbinfo *infos;
 {
 
 #ifdef WORK_ON_DISK
@@ -476,7 +476,7 @@ struct dbe *data;
 unsigned long int address;
 struct dbe *ep;
 int use;
-struct dbinfo infos;
+const struct dbinfo *infos;
 {
 #ifdef WORK_ON_DISK
 	fseek(data, (long)(sizeof(struct dbinfo)+
@@ -522,11 +522,11 @@ struct dbe *ep;
 	if(i != NOWHERE)
 	{
 #ifdef WORK_ON_DISK
-		DB_Put(module[i].file_r, address, ep, module[i].infos);
+		DB_Put(module[i].file_r, address, ep, &module[i].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
-		DB_Put(module[i].data_r, address, ep, module[i].infos);
+		DB_Put(module[i].data_r, address, ep, &module[i].infos);
 #endif
 	}
 }
@@ -539,14 +539,16 @@ struct dbe *ep;
 
 	i =DB_WhichFile(address);
 
+	if(i == IO_MOD) IO_W_Dirty = 1;
+
 	if(i != NOWHERE)
 	{
 #ifdef WORK_ON_DISK
-		DB_Put(module[i].file_w, address, ep, module[i].infos);
+		DB_Put(module[i].file_w, address, ep, &module[i].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
-		DB_Put(module[i].data_w, address, ep, module[i].infos);
+		DB_Put(module[i].data_w, address, ep, &module[i].infos);
 #endif
 	}
 }
@@ -563,11 +565,11 @@ int use;
 	if(r != NOWHERE)
 	{
 #ifdef WORK_ON_DISK
-		DB_Get(module[r].file_w, address, ep, use, module[r].infos);
+		DB_Get(module[r].file_w, address, ep, use, &module[r].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
-		DB_Get(module[r].data_w, address, ep, use, module[r].infos);
+		DB_Get(module[r].data_w, address, ep, use, &module[r].infos);
 #endif
 	}
 	else
@@ -575,6 +577,7 @@ int use;
 		ep->quartet = 0;
 		ep->flags=0;
 		ep->comment=0;
+		ep->title=0;
 		ep->level=0;
 	}
 }
@@ -590,11 +593,11 @@ int use;
 	if(r != NOWHERE)
 	{
 #ifdef WORK_ON_DISK
-		DB_Get(module[r].file_r, address, ep, use, module[r].infos);
+		DB_Get(module[r].file_r, address, ep, use, &module[r].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
-		DB_Get(module[r].data_r, address, ep, use, module[r].infos);
+		DB_Get(module[r].data_r, address, ep, use, &module[r].infos);
 #endif
 	}
 	else
@@ -602,6 +605,7 @@ int use;
 		ep->quartet = 0;
 		ep->flags=0;
 		ep->comment=0;
+		ep->title=0;
 		ep->level=0;
 	}
 }
@@ -634,6 +638,8 @@ unsigned long int data;
 	int i;
 	struct dbe quartet;
 
+	IO_W_Dirty = 1;
+
 	for(i=0;i<n; ++i)
 	{
 
@@ -642,7 +648,7 @@ unsigned long int data;
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
@@ -650,7 +656,7 @@ unsigned long int data;
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 		quartet.quartet = data % 0x10;
@@ -659,14 +665,14 @@ unsigned long int data;
 		DB_Put(module[IO_MOD].file_w,
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 		
 #ifdef WORK_IN_MEMORY
 		DB_Put(module[IO_MOD].data_w,
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 		
 		data /= 0x10;
@@ -682,6 +688,11 @@ unsigned long int data;
 	int i;
 	struct dbe quartet;
 
+	/* the read zone now differs from the write zone : UpdateIO must copy
+	   it again, but only the parts it copies matter (0x100-0x11F and
+	   0x12A-0x13F ; VSYNC for instance is written at each call) */
+	if(address < 0x120 || address+n > 0x12A) IO_W_Dirty = 1;
+
 	for(i=0;i<n; ++i)
 	{
 
@@ -690,7 +701,7 @@ unsigned long int data;
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
@@ -698,7 +709,7 @@ unsigned long int data;
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 		quartet.quartet = data % 0x10;
@@ -707,14 +718,14 @@ unsigned long int data;
 		DB_Put(module[IO_MOD].file_r,
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 		
 #ifdef WORK_IN_MEMORY
 		DB_Put(module[IO_MOD].data_r,
 						address+i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 		
 		data /= 0x10;
@@ -759,7 +770,7 @@ unsigned long int address;
 						address+n-i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
@@ -767,7 +778,7 @@ unsigned long int address;
 						address+n-i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 		result = result * 0x10 + quartet.quartet;
@@ -780,8 +791,12 @@ void DB_WriteIO(n, address, data)
 int n;
 unsigned long int address, data;
 {
+	int dirty = IO_W_Dirty;
+
 	DB_WriteIOR(n, address, data);
 	DB_WriteIOW(n, address, data);
+
+	IO_W_Dirty = dirty;	/* both zones hold the same value */
 }
 
 unsigned long int DB_ReadIOW(n, address)
@@ -801,7 +816,7 @@ unsigned long int address;
 						address+n-i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 #ifdef WORK_IN_MEMORY
@@ -809,7 +824,7 @@ unsigned long int address;
 						address+n-i - 0x100 + module[IO_MOD].infos.address ,
 						&quartet,
 						0,
-						module[IO_MOD].infos);
+						&module[IO_MOD].infos);
 #endif
 
 		result = result * 0x10 + quartet.quartet;
@@ -1053,9 +1068,16 @@ int DB_GetComment(address, text)
 unsigned long int address;
 char *text;
 {
+	return DB_GetCommentN(address, text, (unsigned long int)-1);
+}
+
+/* Same as DB_GetComment, but never writes more than size bytes
+   (terminating '\0' included) : longer comments are truncated. */
+int DB_GetCommentN(unsigned long int address, char *text, unsigned long int size)
+{
 	struct dbe q;
 	int c;
-	int i;
+	unsigned long int i;
 
 	DB_GetEntryR(address, &q, 0);
 
@@ -1075,7 +1097,7 @@ char *text;
 #endif
 		while(c != '\0' && c != EOF)
 		{
-			text[i++] = c;
+			if(i+1 < size) text[i++] = c;
 #ifdef CMT_IN_MEM
 			c = CommentsInMem[CommentTell++];
 #else

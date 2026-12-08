@@ -3,6 +3,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <time.h>
 #include "db.h"
 #include "addresses.h"
 #include "labels.h"
@@ -164,6 +165,16 @@ int f;
 	return 999;
 }
 
+/* fs()/fe() return 999 for an invalid field code : refuse it rather than
+   writing outside the register (and looping forever on qs != qe) */
+static int FieldOK(int qs, int qe)
+{
+	if(qs >= 0 && qs < 16 && qe >= 0 && qe < 16) return 1;
+
+	fprintf(stderr, "BUG : invalid field (%d-%d) at %05lX\n", qs, qe, Registre_PC);
+	return 0;
+}
+
 void AddCycles(n)
 int n;
 {
@@ -290,9 +301,11 @@ struct Register *Arg1, *Arg2, *Result;
 int qs, qe;
 int c;
 {
-	int car;
+	int car = Registre_CARRY;	/* restored at the end if !c */
+
+	if(!FieldOK(qs, qe)) return;
+
 	if(c) Registre_CARRY=0;
-	else car = Registre_CARRY;
 
 	Result->qu[qs] = (*Operation)(Arg1->qu[qs], Arg2->qu[qs]);
 
@@ -312,10 +325,11 @@ int qs, qe;
 int x;
 int c;
 {
-	int car;
+	int car = Registre_CARRY;	/* restored at the end if !c */
+
+	if(!FieldOK(qs, qe)) return;
 
 	if(c) Registre_CARRY=0;
-	else car = Registre_CARRY;
 
 	r->qu[qs] = (*Operation)(r->qu[qs], x);
 
@@ -363,6 +377,23 @@ int q1, dummy;
 
 struct Register dummy;
 
+/* r = -r-1 on a field : complement of each nibble to 15 (hex mode) or to
+   9 (decimal mode) */
+void ComplRegister(struct Register *r, int f)
+{
+	int qs = fs(f), qe = fe(f);
+	int max = (Mode == MODE_HEX) ? 0xf : 9;
+
+	if(!FieldOK(qs, qe)) return;
+
+	r->qu[qs] = (max - r->qu[qs]) & 0xf;
+	while(qs != qe)
+	{
+		++qs; qs %= 16;
+		r->qu[qs] = (max - r->qu[qs]) & 0xf;
+	}
+}
+
 #define AddRegisters(a1, a2, res, f)	Perform2(Add, &a1, &a2, &res, fs(f), fe(f), 1)
 #define AndRegisters(a1, a2, res, f)	Perform2(And, &a1, &a2, &res, fs(f), fe(f), 0)
 #define OrRegisters(a1, a2, res, f)	Perform2(Or, &a1, &a2, &res, fs(f), fe(f), 0)
@@ -381,19 +412,29 @@ struct Register dummy;
 #define IncRegisterByX(r, f, x)             Perform1(Add, &r, fs(f), fe(f), x, 1)
 #define DecRegisterByX(r, f, x)             Perform1(Sub, &r, fs(f), fe(f), x, 1)
 
+#define COMMENT_MAX	1000
+
+/* strcat bounded to the size of dst (truncates instead of overflowing) */
+void StrAppend(char *dst, size_t size, const char *src)
+{
+	size_t l = strlen(dst);
+
+	if(l+1 < size) strncat(dst, src, size-l-1);
+}
+
 void CommentIt(text)
 char *text;
 {
-	char oldc[1000];
+	char oldc[COMMENT_MAX];
 
 	if(DB_C(Registre_PC))
 	{
-		DB_GetComment(Registre_PC, oldc);
+		DB_GetCommentN(Registre_PC, oldc, sizeof(oldc));
 		if(!IsIn(text, oldc))
 		{
-			fprintf(stderr, "Warning : diff. coments at %05X\n", Registre_PC);
-			strcat(oldc, SEPARATOR);
-			strcat(oldc, text);
+			fprintf(stderr, "Warning : diff. coments at %05lX\n", Registre_PC);
+			StrAppend(oldc, sizeof(oldc), SEPARATOR);
+			StrAppend(oldc, sizeof(oldc), text);
 			DB_Comment(Registre_PC, oldc, 0);
 		}
 		return;
@@ -405,16 +446,9 @@ char *text;
 void Comment_TT(t1, t2)
 char *t1, *t2;
 {
-	char buffer[80];
+	char buffer[COMMENT_MAX];
 
-	strcpy(buffer, t1);
-
-	while(strlen(buffer)<10)
-	{
-		strcat(buffer, " ");
-	}
-
-	strcat(buffer, t2);
+	snprintf(buffer, sizeof(buffer), "%-10s%s", t1, t2);
 
 	CommentIt(buffer);
 }
@@ -440,7 +474,7 @@ int n;
 		strcat(buffer, " ");
 	}
 
-	sprintf(fmt, "#%%0%dX", n);
+	sprintf(fmt, "#%%0%dlX", n);
 	sprintf(buf2, fmt, arg);
 	strcat(buffer, buf2);
 
@@ -451,31 +485,21 @@ void Comment_IG(str, arg)
 char *str;
 unsigned long int arg;
 {
-	char buffer[1000];
+	char buffer[COMMENT_MAX];
 	struct label *lab;
-	char buf2[10];
-
-	strcpy(buffer, str);
-	while(strlen(buffer)<10)
-	{
-		strcat(buffer, " ");
-	}
-
-	sprintf(buf2, "#%05X", arg);
-	strcat(buffer, buf2);
 
 	lab = FindLabel(arg);
 
 	if(lab != NULL)
 	{
-		strcat(buffer, " (");
-		strcat(buffer, lab->txt);
-		strcat(buffer, ")");
+		snprintf(buffer, sizeof(buffer), "%-10s#%05lX (%s)", str, arg, lab->txt);
 
 		DB_Title(arg, lab->txt);
 	}
 	else
 	{
+		snprintf(buffer, sizeof(buffer), "%-10s#%05lX", str, arg);
+
 		DB_Title(arg, "");
 	}
 
@@ -486,17 +510,9 @@ void Comment_IF(str, arg)
 char *str;
 unsigned long int arg;
 {
-	char buffer[80];
-	char buf2[10];
+	char buffer[COMMENT_MAX];
 
-	strcpy(buffer, str);
-	while(strlen(buffer)<10)
-	{
-		strcat(buffer, " ");
-	}
-
-	sprintf(buf2, "(%d)", arg);
-	strcat(buffer, buf2);
+	snprintf(buffer, sizeof(buffer), "%-10s(%lu)", str, arg);
 
 	CommentIt(buffer);
 }
@@ -690,15 +706,15 @@ int n, p;
 
 	sprintf(length, "Nibbles used here : %d (R)", n);
 
-	DB_GetComment(address, comment);
+	DB_GetCommentN(address, comment, sizeof(comment));
 
 	if(strlen(comment) && IsIn(length, comment))
 	{
 		return;
 	}
 
-	if(strlen(comment)) strcat(comment, SEPARATOR);
-	strcat(comment, length);
+	if(strlen(comment)) StrAppend(comment, sizeof(comment), SEPARATOR);
+	StrAppend(comment, sizeof(comment), length);
 
 	DB_Comment(address, comment, 0);
 }
@@ -728,15 +744,15 @@ int n, p;
 
 	sprintf(length, "Nibbles used here : %d (W)", n);
 
-	DB_GetComment(address, comment);
+	DB_GetCommentN(address, comment, sizeof(comment));
 
 	if(strlen(comment) && IsIn(length, comment))
 	{
 		return;
 	}
 
-	if(strlen(comment)) strcat(comment, SEPARATOR);
-	strcat(comment, length);
+	if(strlen(comment)) StrAppend(comment, sizeof(comment), SEPARATOR);
+	StrAppend(comment, sizeof(comment), length);
 
 	DB_Comment(address, comment, 0);
 }
@@ -1033,17 +1049,29 @@ void Execute_0E()
 	Registre_PC += 4;
 }
 
+#ifdef AUTORELEASE_KEYS
+extern void AutoreleaseKeys();
+#endif
+
+
 void Execute_0F()
 {
 	unsigned long int rtn;
 	Comment_IA("rti", (unsigned long int)0, 0);
-	fprintf(stderr, "Warning : rti used at %05X\n", Registre_PC);
+	fprintf(stderr, "Warning : rti used at %05lX\n", Registre_PC);
+   #ifdef AUTORELEASE_KEYS
+	AutoreleaseKeys();
+   #endif
 	DB_NLA(Registre_PC, 1);
 	rtn = PopRstk();
 	AddToCycles(11);
 	Registre_PC = rtn;
 	Processing_Interrupt = 0;
-	if(Interrupt_When_Rti) Interrupt_Pending = 1;
+	if(Interrupt_When_Rti)
+	{
+		Interrupt_Pending = 1;
+		Interrupt_When_Rti = 0;
+	}
 }
 
 
@@ -1152,7 +1180,7 @@ char *s1, *s2;
 	char buffer[40];
 	sprintf(buffer, "%s%sex", s1, s2);
 	Comment_IA(buffer, (unsigned long int)0, 0);
-	for(i=0;i<15;++i)
+	for(i=0;i<16;++i)
 	{
 		v = r1->qu[i];
 		r1->qu[i]=r2->qu[i];
@@ -1396,7 +1424,7 @@ void Execute_142()
 {
 	Comment_TT("a=dat0", "(a)");
 	ReadRegisterF(Registres_D[0], &Registre_A, FIELD_A);
-	AddRCN((int)(12 + (Registre_PC&1)), 5, Registres_D[0]);
+	AddToCycles(20 + (Registre_PC&1) + 3 + (Registres_D[0]&1));
 	Registre_PC += 3;
 }
 
@@ -1404,7 +1432,7 @@ void Execute_143()
 {
 	Comment_TT("a=dat1", "(a)");
 	ReadRegisterF(Registres_D[1], &Registre_A, FIELD_A);
-	AddRCN((int)(12 + (Registre_PC&1)), 5, Registres_D[1]);
+	AddToCycles(20 + (Registre_PC&1) + 3 + (Registres_D[1]&1));
 	Registre_PC += 3;
 }
 
@@ -2225,7 +2253,7 @@ void Execute_8081()
 
 	if(q != 0)
 	{
-		fprintf(stderr, "unsup op. 8081%X at %05X\n", q, Registre_PC);
+		fprintf(stderr, "unsup op. 8081%X at %05lX\n", q, Registre_PC);
 		DO_exit(7);
 	}
 
@@ -2277,7 +2305,7 @@ void Execute_8082()
 void Execute_8083()
 {
 	Comment_IA("buscb", (unsigned long int)0, 0);
-	fprintf(stderr, "Warning : use of buscb at %05X\n", Registre_PC);
+	fprintf(stderr, "Warning : use of buscb at %05lX\n", Registre_PC);
 	AddToCycles(10);
 	Registre_PC += 4;
 }
@@ -2408,7 +2436,7 @@ void Execute_808C()
 	}
 	else
 	{
-		sprintf(buffer, "%05X", a);
+		sprintf(buffer, "%05lX", a);
 		WriteTextIntoTextWidgets(STATUS_ADDRESS, buffer);
 	}
 		
@@ -2418,7 +2446,7 @@ void Execute_808C()
 void Execute_808D()
 {
 	Comment_IA("buscd", (unsigned long int)0, 0);
-	fprintf(stderr, "Warning : use of buscd at %05X\n", Registre_PC);
+	fprintf(stderr, "Warning : use of buscd at %05lX\n", Registre_PC);
 	AddToCycles(10);
 	Registre_PC += 4;
 }
@@ -2449,7 +2477,7 @@ void Execute_808E()
 	}
 	else
 	{
-		sprintf(buffer, "%05X", a);
+		sprintf(buffer, "%05lX", a);
 		WriteTextIntoTextWidgets(STATUS_ADDRESS, buffer);
 	}
 }
@@ -2510,7 +2538,7 @@ void Execute_80A()
 void Execute_80B()
 {
 	Comment_IA("buscc", (unsigned long int)0, 0);
-	fprintf(stderr, "Warning : use of buscc at %05X\n", Registre_PC);
+	fprintf(stderr, "Warning : use of buscc at %05lX\n", Registre_PC);
 	AddToCycles(8+(Registre_PC&1));
 	Registre_PC += 3;
 }
@@ -2540,7 +2568,7 @@ void Execute_80D()
 void Execute_80E()
 {
 	Comment_IA("sreq?", (unsigned long int)0, 0);
-	fprintf(stderr, "Warning : use of sreq? at %05X\n", Registre_PC);
+	fprintf(stderr, "Warning : use of sreq? at %05lX\n", Registre_PC);
 	AddToCycles(9+(Registre_PC&1));
 	Registre_C.qu[0] = 0; /* A VERIFIER !!! */
 	Registre_PC += 3;
@@ -2735,7 +2763,7 @@ void Execute_818()
 			break;
 
 		default:
-			fprintf(stderr, "Unsup 818%X%X%X at %05X\n",
+			fprintf(stderr, "Unsup 818%X%X%X at %05lX\n",
 				f, q, x, Registre_PC);
 			DO_exit(11);
 
@@ -2790,7 +2818,7 @@ void Execute_819()
 		case 0x3:  r = 'd';  RegSRB(&Registre_D, f); break;
 
 		default:
-			fprintf(stderr, "Unsup 819%X%X at %05X\n",
+			fprintf(stderr, "Unsup 819%X%X at %05lX\n",
 				f, q, Registre_PC);
 			DO_exit(12);
 	}
@@ -2831,7 +2859,7 @@ int f, q;
 			break;
 
 		default:
-			fprintf(stderr, "Unsup. op at %05X\n", Registre_PC);
+			fprintf(stderr, "Unsup. op at %05lX\n", Registre_PC);
 			DO_exit(1);
 			break;
 	}
@@ -2871,7 +2899,7 @@ int f, q;
 			break;
 
 		default:
-			fprintf(stderr, "Unsup. op at %05X\n", Registre_PC);
+			fprintf(stderr, "Unsup. op at %05lX\n", Registre_PC);
 			DO_exit(1);
 			break;
 	}
@@ -2916,7 +2944,7 @@ int f, q;
 			break;
 
 		default:
-			fprintf(stderr, "Unsup. op at %05X\n", Registre_PC);
+			fprintf(stderr, "Unsup. op at %05lX\n", Registre_PC);
 			DO_exit(1);
 			break;
 	}
@@ -2935,7 +2963,7 @@ void Execute_81A()
 
 	if(f>7&&f!=0x8) 
 	{
-		fprintf(stderr, "unsup. op 81A%X%X%X at %05X\n",
+		fprintf(stderr, "unsup. op 81A%X%X%X at %05lX\n",
 				f, d, q, Registre_PC);
 		DO_exit(1);
 	}	
@@ -2947,7 +2975,7 @@ void Execute_81A()
 		case 2:	Execute_81Af2q(f, q); break;
 
 		default:
-			fprintf(stderr, "unsup. op 81A%X%X%X at %05X\n",
+			fprintf(stderr, "unsup. op 81A%X%X%X at %05lX\n",
 					f, d, q, Registre_PC);
 			DO_exit(1);
 	}
@@ -3030,7 +3058,7 @@ void Execute_81B()
 		case 0x7: Execute_81B7(); break;
 
 		default:
-			fprintf(stderr, "Unsup. instr 81B%X at %05X\n", q, Registre_PC);
+			fprintf(stderr, "Unsup. instr 81B%X at %05lX\n", q, Registre_PC);
 			DO_exit(13);
 	}
 }
@@ -4248,7 +4276,7 @@ int f;
 {
 	Comment_TT("a=0", FieldA[f]);
 	ZeroRegister(Registre_A, f);
-	AddToCycles(4+1+fe(f)-fe(f)+(Registre_PC&1));
+	AddToCycles(4+1+fe(f)-fs(f)+(Registre_PC&1));
 	Registre_PC +=3;
 }
 
@@ -4257,7 +4285,7 @@ int f;
 {
 	Comment_TT("b=0", FieldA[f]);
 	ZeroRegister(Registre_B, f);
-	AddToCycles(4+1+fe(f)-fe(f)+(Registre_PC&1));
+	AddToCycles(4+1+fe(f)-fs(f)+(Registre_PC&1));
 	Registre_PC +=3;
 }
 
@@ -4266,7 +4294,7 @@ int f;
 {
 	Comment_TT("c=0", FieldA[f]);
 	ZeroRegister(Registre_C, f);
-	AddToCycles(4+1+fe(f)-fe(f)+(Registre_PC&1));
+	AddToCycles(4+1+fe(f)-fs(f)+(Registre_PC&1));
 	Registre_PC +=3;
 }
 
@@ -4275,7 +4303,7 @@ int f;
 {
 	Comment_TT("d=0", FieldA[f]);
 	ZeroRegister(Registre_D, f);
-	AddToCycles(4+1+fe(f)-fe(f)+(Registre_PC&1));
+	AddToCycles(4+1+fe(f)-fs(f)+(Registre_PC&1));
 	Registre_PC +=3;
 }
 
@@ -5427,52 +5455,40 @@ void Execute_F7()
 
 void Execute_F8()
 {
-	int a;
-	a=Reg2UL(Registre_A, FIELD_A);
 	Comment_TT("a=-a", "(a)");
-	UL2Reg((unsigned long int)(0x100000-a)&0xfffff, &Registre_A, FIELD_A);
+	NegRegister(Registre_A, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
-	Registre_CARRY = (a!=0);
 	Registre_PC+=2;
 }
 
 void Execute_F9()
 {
-	int a;
-	a=Reg2UL(Registre_B, FIELD_A);
 	Comment_TT("b=-b", "(a)");
-	UL2Reg((unsigned long int)(0x100000-a)&0xfffff, &Registre_B, FIELD_A);
+	NegRegister(Registre_B, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
-	Registre_CARRY = (a!=0);
 	Registre_PC+=2;
 }
 
 void Execute_FA()
 {
-	int a;
-	a=Reg2UL(Registre_C, FIELD_A);
 	Comment_TT("c=-c", "(a)");
-	UL2Reg((unsigned long int)(0x100000-a)&0xfffff, &Registre_C, FIELD_A);
+	NegRegister(Registre_C, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
-	Registre_CARRY = (a!=0);
 	Registre_PC+=2;
 }
 
 void Execute_FB()
 {
-	int a;
-	a=Reg2UL(Registre_D, FIELD_A);
 	Comment_TT("d=-d", "(a)");
-	UL2Reg((unsigned long int)(0x100000-a)&0xfffff, &Registre_D, FIELD_A);
+	NegRegister(Registre_D, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
-	Registre_CARRY = (a!=0);
 	Registre_PC+=2;
 }
 
 void Execute_FC()
 {
 	Comment_TT("a=-a-1", "(a)");
-	UL2Reg((0xfffff-Reg2UL(Registre_A, FIELD_A))&0xfffff, &Registre_A, FIELD_A);
+	ComplRegister(&Registre_A, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
 	Registre_PC+=2;
 	Registre_CARRY = 0;
@@ -5481,7 +5497,7 @@ void Execute_FC()
 void Execute_FD()
 {
 	Comment_TT("b=-b-1", "(a)");
-	UL2Reg((0xfffff-Reg2UL(Registre_B, FIELD_A))&0xfffff, &Registre_B, FIELD_A);
+	ComplRegister(&Registre_B, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
 	Registre_PC+=2;
 	Registre_CARRY = 0;
@@ -5490,7 +5506,7 @@ void Execute_FD()
 void Execute_FE()
 {
 	Comment_TT("c=-c-1", "(a)");
-	UL2Reg((0xfffff-Reg2UL(Registre_C, FIELD_A))&0xfffff, &Registre_C, FIELD_A);
+	ComplRegister(&Registre_C, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
 	Registre_PC+=2;
 	Registre_CARRY = 0;
@@ -5499,7 +5515,7 @@ void Execute_FE()
 void Execute_FF()
 {
 	Comment_TT("d=-d-1", "(a)");
-	UL2Reg((0xfffff-Reg2UL(Registre_D, FIELD_A))&0xfffff, &Registre_D, FIELD_A);
+	ComplRegister(&Registre_D, FIELD_A);	/* follows hex/dec mode */
 	AddToCycles(8);
 	Registre_PC+=2;
 	Registre_CARRY = 0;
@@ -5538,16 +5554,16 @@ void Execute()
 {
 	int q;
 	unsigned long int address, a;
-	char text[100];
-	char buffer[1000];
+	char text[COMMENT_MAX];
+	char buffer[COMMENT_MAX+20];
 
 	address = Registre_PC;
 
-	sprintf(buffer, "%05X (%d) : ", address, DB_WhichFile(address));
+	sprintf(buffer, "%05lX (%d) : ", address, DB_WhichFile(address));
 
 	for(a=0;a<20; ++a)
 	{
-		sprintf(buffer+strlen(buffer), "%X", DB_Read1(address+a));
+		sprintf(buffer+strlen(buffer), "%lX", DB_Read1(address+a));
 		if(a%5==4) strcat(buffer, " ");
 	}
 	WriteTextIntoTextWidgets(STATUS_DUMP, buffer);
@@ -5574,10 +5590,10 @@ void Execute()
 		case 0xF: Execute_F(); break;
 	}
 
-	DB_GetComment(address, text);
+	DB_GetCommentN(address, text, sizeof(text));
 
 
-	sprintf(buffer, "%05X : %s", address, text);
+	snprintf(buffer, sizeof(buffer), "%05lX : %s", address, text);
 	PushTextIntoLineTextBuffer(buffer);
 
 #ifdef DUBUGIT
@@ -5592,10 +5608,10 @@ void Execute()
 		{
 			++address;
 		}
-		DB_GetComment(address, text);
+		DB_GetCommentN(address, text, sizeof(text));
 
 
-		sprintf(buffer, "%05X : %s", address, text);
+		snprintf(buffer, sizeof(buffer), "%05lX : %s", address, text);
 		PushTextIntoLineTextBuffer(buffer);
 
 #ifdef DUBUGIT
@@ -5660,10 +5676,10 @@ int n, l;
 	char buffer[100];
 	int i;
 
-	sprintf(buffer, "D%d=%05X [", n, Registres_D[n]);
+	sprintf(buffer, "D%d=%05lX [", n, Registres_D[n]);
 	for(i=0; i<8*5;++i)
 	{
-		sprintf(buffer+strlen(buffer), "%X", DB_Read1(Registres_D[n]+i));
+		sprintf(buffer+strlen(buffer), "%lX", DB_Read1(Registres_D[n]+i));
 		if(i%5==4) sprintf(buffer+strlen(buffer), " ");
 	}
 	sprintf(buffer+strlen(buffer)-1, "]");
@@ -5675,7 +5691,7 @@ void DisplayState()
 	int i;
 	char buffer[100];
 
-	sprintf(buffer, "PC=%05X", Registre_PC); WriteTextIntoTextWidgets(REGISTERS_PC, buffer);
+	sprintf(buffer, "PC=%05lX", Registre_PC); WriteTextIntoTextWidgets(REGISTERS_PC, buffer);
 
 	DisplayCycle(REGISTERS_CYCLES);
 
@@ -5696,11 +5712,11 @@ void DisplayState()
 
 	for(i=0;i<8;++i)
 	{
-		sprintf(buffer, "RSTK[%d]=%05X", i, Registres_RSTK[i]); WriteTextIntoTextWidgets(REGISTERS_RSTK7+7-i, buffer);
+		sprintf(buffer, "RSTK[%d]=%05lX", i, Registres_RSTK[i]); WriteTextIntoTextWidgets(REGISTERS_RSTK7+7-i, buffer);
 	}
 
-	sprintf(buffer, "OUTPUT=%03X", Registre_OUT); WriteTextIntoTextWidgets(REGISTERS_OUTPUT, buffer);
-	sprintf(buffer, "INPUT =%04X", Registre_IN); WriteTextIntoTextWidgets(REGISTERS_INPUT, buffer);
+	sprintf(buffer, "OUTPUT=%03lX", Registre_OUT); WriteTextIntoTextWidgets(REGISTERS_OUTPUT, buffer);
+	sprintf(buffer, "INPUT =%04lX", Registre_IN); WriteTextIntoTextWidgets(REGISTERS_INPUT, buffer);
 
 	sprintf(buffer, "CARRY =%X", Registre_CARRY); WriteTextIntoTextWidgets(REGISTERS_CARRY, buffer);
 	sprintf(buffer, "P     =%X", Registre_P); WriteTextIntoTextWidgets(REGISTERS_P, buffer);
@@ -5754,11 +5770,11 @@ void DisplayState()
 			}
 			else if(module[i].infos.configured == SIZECONFIGURED)
 			{
-				sprintf(buffer+strlen(buffer), "Size : %05X", module[i].infos.size);
+				sprintf(buffer+strlen(buffer), "Size : %05lX", module[i].infos.size);
 			}
 			else if(module[i].infos.configured == CONFIGURED)
 			{
-				sprintf(buffer+strlen(buffer), "%05X-%05X", module[i].infos.address,
+				sprintf(buffer+strlen(buffer), "%05lX-%05lX", module[i].infos.address,
 						module[i].infos.address+module[i].infos.size-1);
 			}
 
@@ -5919,7 +5935,6 @@ unsigned long int sep;
 {
 	unsigned long int grob;
 	int grobl;
-	int bit;
 	int o;
 	int i;
 
@@ -5955,9 +5970,9 @@ void UpdateOneLine()
 
 	state =  (DB_ReadIOW(1, IO_SOO) & 0x8 ) != 0;
 
-	if(state == 0) 
+	if(state == 0)
 	{
-		void ClearGraphicScreen();
+		ClearGraphicScreen();
 		return;
 	}
 
@@ -6037,8 +6052,14 @@ void UpdateIO()
 	int k;
 	int o;
 
-	CopyIO(0x00100, 0x20);
-	CopyIO(0x0012A, 0x16);
+	/* copy the IO write zone into the read zone : only needed after a write
+	   into the IO module (UpdateIO is called for every nibble read) */
+	if(IO_W_Dirty)
+	{
+		CopyIO(0x00100, 0x20);
+		CopyIO(0x0012A, 0x16);
+		IO_W_Dirty = 0;
+	}
 
 	/* update PORT infos */
 
@@ -6106,7 +6127,7 @@ void UpdateIO()
 			if(horloge == 0)
 			{
 				horloge = 0xffffffff;
-				if(ft1&0x4 && Processing_Interrupt == 0)
+				if(ft2&0x2 && Processing_Interrupt == 0)
 				{
 					Interrupt_Pending = 1;
 					InterruptClass |= INTERRUPTION_TIMER2;
@@ -6181,6 +6202,11 @@ char *def;
 	int c;
 	int i;
 	char buffer[1000];
+	int deferred = DeferDrawing;
+
+	/* interactive input : draw immediately, even while running */
+	FlushDeferredDrawing();
+	DeferDrawing = 0;
 
 	strcpy(answer, def);
 	i = strlen(answer);
@@ -6209,6 +6235,7 @@ char *def;
 		WriteTextIntoTextWidgets(STATUS_MESSAGES, buffer);
 	}
 	WriteTextIntoTextWidgets(STATUS_MESSAGES, "");
+	DeferDrawing = deferred;
 }
 
 int getaddr(txt, v, def)
@@ -6221,7 +6248,7 @@ char *def;
 
 	em_gettext(txt, buffer, def);
 
-	r = sscanf(buffer, "%x", v);
+	r = sscanf(buffer, "%lx", v);
 
 	return (r==1);
 }
@@ -6242,8 +6269,6 @@ void Interruptions()
 		return;
 	}
 
-	Processing_Interrupt = 1;
-
 	fprintf(stderr, "An interrupt has occured - class %X...\n",
 							InterruptClass);
 
@@ -6252,9 +6277,12 @@ void Interruptions()
 		InterruptClass -= INTERRUPTION_KEYBOARD;
 		if(InterruptClass==0)
 		{
+			/* masked : not serviced, so no RTI will clear the flag */
 			return;
 		}
 	}
+
+	Processing_Interrupt = 1;
 
 	Interrupt_Pending = 0;
 	PushRstk(Registre_PC);
@@ -6298,13 +6326,245 @@ extern char ButtonTxt[10][100];
 
 void RefreshButton(int i);
 
+/* While running, the control window is redrawn at most every
+   REFRESH_PERIOD_MS milliseconds (everything is still computed and
+   written into the database at every instruction) */
+#define REFRESH_PERIOD_MS	40
+
+static double NowMs()
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+/* Screen types known by --max-zoom (names are case insensitive) */
+struct screentype
+{
+	char *name;
+	int width, height;
+};
+
+struct screentype ScreenTypes[] =
+{
+	{ "hd",      1280,  720 },
+	{ "720p",    1280,  720 },
+	{ "fhd",     1920, 1080 },
+	{ "fullhd",  1920, 1080 },
+	{ "1080p",   1920, 1080 },
+	{ "qhd",     2560, 1440 },
+	{ "1440p",   2560, 1440 },
+	{ "4k",      3840, 2160 },
+	{ "uhd",     3840, 2160 },
+	{ "2160p",   3840, 2160 },
+	{ "5k",      5120, 2880 },
+	{ NULL,         0,    0 }
+};
+
+void Usage(char *prog)
+{
+	int i;
+
+	fprintf(stderr, "Usage : %s [--zoom n | --max-zoom screen]\n", prog);
+	fprintf(stderr, "  --zoom n           enlarge the display n times (n from %g to %g,\n"
+					"                     decimals allowed, e.g. 1.5 or 1,5)\n",
+			ZOOM_MIN, ZOOM_MAX);
+	fprintf(stderr, "  --max-zoom screen  use the biggest zoom that fits on the screen ;\n"
+					"                     screen is auto (size of the current display),\n"
+					"                     WIDTHxHEIGHT (e.g. 2560x1600) or one of :\n"
+					"                    ");
+	for(i=0; ScreenTypes[i].name != NULL; ++i)
+	{
+		fprintf(stderr, " %s", ScreenTypes[i].name);
+	}
+	fprintf(stderr, "\n");
+	exit(1);
+}
+
+/* Case insensitive string equality */
+int StrCaseEqual(char *s1, char *s2)
+{
+	while(*s1 != '\0' && *s2 != '\0')
+	{
+		char c1 = *s1, c2 = *s2;
+
+		if(c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
+		if(c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
+		if(c1 != c2) return 0;
+		++s1; ++s2;
+	}
+	return *s1 == *s2;
+}
+
+/* Reads a positive decimal integer at *s, advances *s after it.
+   Returns -1 if there is no digit or the value is unreasonably big. */
+int ParseUInt(char **s)
+{
+	int v = 0, digits = 0;
+
+	while(**s >= '0' && **s <= '9')
+	{
+		v = v*10 + (**s - '0');
+		if(v > 100000) return -1;
+		++digits;
+		++*s;
+	}
+	return digits ? v : -1;
+}
+
+/* Gets the screen size from a screen type name or a "WIDTHxHEIGHT" string.
+   Returns 1 if found, 0 otherwise. */
+int ParseScreen(char *s, int *width, int *height)
+{
+	int i;
+	char *p;
+
+	for(i=0; ScreenTypes[i].name != NULL; ++i)
+	{
+		if(StrCaseEqual(s, ScreenTypes[i].name))
+		{
+			*width = ScreenTypes[i].width;
+			*height = ScreenTypes[i].height;
+			return 1;
+		}
+	}
+
+	p = s;
+	*width = ParseUInt(&p);
+	if(*width <= 0 || (*p != 'x' && *p != 'X')) return 0;
+	++p;
+	*height = ParseUInt(&p);
+	if(*height <= 0 || *p != '\0') return 0;
+
+	return 1;
+}
+
+/* Returns the value of option "name" (given as "name value" or
+   "name=value") if argv[*i] is that option, NULL otherwise. */
+char *OptionValue(argc, argv, i, name)
+int argc;
+char **argv;
+int *i;
+char *name;
+{
+	size_t l = strlen(name);
+
+	if(strcmp(argv[*i], name) == 0)
+	{
+		if(*i+1 >= argc) Usage(argv[0]);
+		return argv[++*i];
+	}
+
+	if(strncmp(argv[*i], name, l) == 0 && argv[*i][l] == '=')
+	{
+		return argv[*i] + l + 1;
+	}
+
+	return NULL;
+}
+
+/* Returns the zoom factor written in s ("2", "1.5" or "1,5"), or -1 if s
+   is not a number in [ZOOM_MIN, ZOOM_MAX] */
+double ParseZoom(char *s)
+{
+	double v = 0.0;
+	double scale = 1.0;
+	int digits = 0;
+	int decimal = 0;
+
+	for(; *s != '\0'; ++s)
+	{
+		if(*s >= '0' && *s <= '9')
+		{
+			if(decimal)
+			{
+				scale /= 10.0;
+				v += (*s - '0') * scale;
+			}
+			else
+			{
+				v = v*10.0 + (*s - '0');
+				if(v > ZOOM_MAX) return -1.0;
+			}
+			++digits;
+		}
+		else if((*s == '.' || *s == ',') && !decimal)
+		{
+			decimal = 1;
+		}
+		else
+		{
+			return -1.0;
+		}
+	}
+
+	if(digits == 0 || v < ZOOM_MIN || v > ZOOM_MAX) return -1.0;
+
+	return v;
+}
+
+void ParseArguments(argc, argv)
+int argc;
+char **argv;
+{
+	int i;
+	char *val;
+	int zoomset = 0;
+	int width, height;
+
+	for(i=1; i<argc; ++i)
+	{
+		if((val = OptionValue(argc, argv, &i, "--zoom")) != NULL)
+		{
+			if(zoomset) Usage(argv[0]);
+			zoomset = 1;
+
+			Zoom = ParseZoom(val);
+			if(Zoom < 0)
+			{
+				fprintf(stderr, "Invalid zoom '%s' : must be a number from %g to %g\n",
+						val, ZOOM_MIN, ZOOM_MAX);
+				exit(1);
+			}
+		}
+		else if((val = OptionValue(argc, argv, &i, "--max-zoom")) != NULL)
+		{
+			if(zoomset) Usage(argv[0]);
+			zoomset = 1;
+
+			if(StrCaseEqual(val, "auto"))
+			{
+				/* screen size unknown until the display is opened */
+				ZoomAuto = 1;
+			}
+			else if(ParseScreen(val, &width, &height))
+			{
+				ApplyBestZoom(val, width, height);
+			}
+			else
+			{
+				fprintf(stderr, "Unknown screen '%s'\n", val);
+				Usage(argv[0]);
+			}
+		}
+		else
+		{
+			Usage(argv[0]);
+		}
+	}
+}
+
 int main(argc, argv)
 int argc;
 char **argv;
 {
 	int c;
 	unsigned long int a;
-	int flag;
+	double lastrefresh;
+	int sincecheck = 0;
+
+	ParseArguments(argc, argv);
 
 	displayit = 1;
 
@@ -6333,13 +6593,21 @@ char **argv;
 
 	ClearPendingInterrupts();	
 
+	lastrefresh = NowMs();
+
 	while(WhichMode != 'q')
 	{
 		if(Interrupt_Pending) Interruptions();
 
 		UpdateIO();
+
+		/* running : the texts of the control window are only updated in
+		   memory, and drawn every REFRESH_PERIOD_MS. Step by step, every
+		   instruction is drawn as before. */
+		DeferDrawing = (WhichMode == 'r');
+
 		DisplayState();
-		
+
 		DisplayAnnunciators();
 		a = Registre_PC;
 
@@ -6356,6 +6624,8 @@ char **argv;
 		if(breakf && a == breaka)
 		{
 			WhichMode = 's';
+			DeferDrawing = 0;
+			FlushDeferredDrawing();
 			strcpy(ButtonTxt[BUTTON_STEP], "Step");
 			RefreshButton(BUTTON_STEP);
 			XFlush(mydisplay);
@@ -6364,10 +6634,39 @@ char **argv;
 
 		/* get order */
 
+		/* periodic refresh while running ; when stopping (Stop button,
+		   breakpoint...), everything is drawn before waiting */
+		if(DeferDrawing)
+		{
+			if(WhichMode != 'r')
+			{
+				DeferDrawing = 0;
+				FlushDeferredDrawing();
+			}
+			else if(++sincecheck >= 256)
+			{
+				double now = NowMs();
+
+				sincecheck = 0;
+				if(now - lastrefresh >= REFRESH_PERIOD_MS)
+				{
+					lastrefresh = now;
+					FlushDeferredDrawing();
+				}
+			}
+		}
+
 		goon = 0;
 		do
 		{
 			c = ProcessXEventsIfNecessary();
+
+			/* the Stop button (or a key) may have been processed here */
+			if(DeferDrawing && WhichMode != 'r')
+			{
+				DeferDrawing = 0;
+				FlushDeferredDrawing();
+			}
 
 			if(Interrupt_Requested)
 			{

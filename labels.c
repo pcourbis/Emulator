@@ -6,6 +6,8 @@
 #include "db.h"
 #include "labels.h"
 
+#define LABEL_MAX	100
+
 struct label *labels;
 
 FILE *new_labels;
@@ -36,11 +38,11 @@ char *txt;
 
 	if(lab != NULL)
 	{
-		fprintf(file, "%05X\t%s\t%s\n", addr, txt, lab->txt);
+		fprintf(file, "%05lX\t%s\t%s\n", addr, txt, lab->txt);
 	}
 	else
 	{
-		fprintf(file, "%05X\t%s\n", addr, txt);
+		fprintf(file, "%05lX\t%s\n", addr, txt);
 	}
 #ifdef SYNC_FILES
 	fflush(file);
@@ -135,7 +137,7 @@ char *name;
 		free(l->txt);
 		l->txt = nt;
 
-		fprintf(new_labels, "> %05X %s\n", address, l->txt);
+		fprintf(new_labels, "> %05lX %s\n", address, l->txt);
 #ifdef SYNC_FILES
 		fflush(new_labels);
 #endif
@@ -163,7 +165,7 @@ char *name;
 	strcpy(nl->txt, name);
 	nl->address = address;
 
-	fprintf(new_labels, "%05X %s\n", address, name);
+	fprintf(new_labels, "%05lX %s\n", address, name);
 #ifdef SYNC_FILES
 	fflush(new_labels);
 #endif
@@ -180,12 +182,12 @@ unsigned long int *address;
 	int i;
 	int c;
 
-	if(fscanf(file, "%x", address)!=1) return 0;
+	if(fscanf(file, "%lx", address)!=1) return 0;
 	getc(file);
 	i=0;
-	while((c=getc(file))!='\n')
+	while((c=getc(file))!='\n' && c!=EOF)
 	{
-		name[i++]=c;
+		if(i<LABEL_MAX-1) name[i++]=c;
 	}
 	name[i]='\0';
 
@@ -194,13 +196,27 @@ unsigned long int *address;
 
 void LoadLabels()
 {
-	char name[100];
+	char name[LABEL_MAX];
 	FILE *hplabs;
 	unsigned long int address;
 
 	labels = (struct label *)0;
-	new_labels = fopen("entries.a", "w");
+
+	/* Read Entries.a BEFORE creating the output file : on a case-insensitive
+	   file system (Windows/Cygwin), "entries.a" and "Entries.a" are the same
+	   file, so the output now goes to a distinct name. */
 	hplabs = fopen("Entries.a", "r");
+	if(hplabs == NULL)
+	{
+		fprintf(stderr, "FATAL ERROR : unable to open Entries.a\n");
+		exit(98);
+	}
+	new_labels = fopen("NewEntries.a", "w");
+	if(new_labels == NULL)
+	{
+		fprintf(stderr, "FATAL ERROR : unable to create NewEntries.a\n");
+		exit(98);
+	}
 
 	fprintf(stderr, "Loading labels...\n");
 

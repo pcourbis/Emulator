@@ -1,12 +1,17 @@
 #!/bin/sh
 
+export LC_ALL=C
+
 cd Book
+mkdir -p ../Book_S
+
 for i in *
 do
 	echo Preparing table $i
 	NAME=`echo $i | tr "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "abcdefghijklmnopqrstuvwxyz"`
 	sort -u $i > ../Book_S/$NAME
 done
+
 cd ../Book_S
 mv character chars
 mv algebraic alge

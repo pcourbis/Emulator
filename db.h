@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdint.h>
 
 
 /* #define WORK_ON_DISK  */
@@ -7,18 +8,23 @@
 #define		WORK_IN_MEMORY
 #ifndef		CMT_ON_DISK
 #define			CMT_IN_MEM
-#define			CMT_SPACE	(20*1024*1024) /* 10 Mo for comments */
+#define			CMT_SPACE	(1024*1024*1024) /* 1 Go for comments */
 #endif
 #else
 /* #define SYNC_FILES */
 #endif
 
+/* struct dbe and struct dbinfo are written as is in the .db files : they
+   use fixed size types, so that the file format does not depend on the
+   compiler (long is 8 bytes on Cygwin/Linux 64 bits but 4 bytes on Windows
+   and on 32 bits systems). The sizes below are those of the files created
+   by the 64 bits Cygwin version, which therefore remain readable. */
 struct dbe
 {
 	unsigned char quartet;
 
-	long int comment;
-	long int title;
+	int64_t comment;	/* offsets in Comments.db (0 : none) */
+	int64_t title;
 
 	unsigned char flags;
 
@@ -33,16 +39,20 @@ struct dbe
 
 struct dbinfo
 {
-	unsigned long int address;
-	unsigned long int size;
+	uint64_t address;
+	uint64_t size;
 
-	unsigned long int real_size;
+	uint64_t real_size;
 
 	char configured;
 
-	int nbrofbanks;
-	int currentbank;
+	int32_t nbrofbanks;
+	int32_t currentbank;
 };
+
+/* file format check : 32 bytes per nibble, 40 bytes of header */
+_Static_assert(sizeof(struct dbe) == 32, "struct dbe must be 32 bytes (.db format)");
+_Static_assert(sizeof(struct dbinfo) == 40, "struct dbinfo must be 40 bytes (.db format)");
 
 #define UNCONFIGURED	0
 #define SIZECONFIGURED	1
@@ -124,6 +134,7 @@ void DB_WriteIO(int n, unsigned long int address, unsigned long int data);
 #define DB_Write5(address, data)		DB_WriteN(4, (address), data)
 
 int DB_GetComment();
+int DB_GetCommentN(unsigned long int address, char *text, unsigned long int size);
 void DB_GetTitle();
 int DB_COT();
 int DB_C();
@@ -173,6 +184,7 @@ extern unsigned long int DB_ModSize();
 extern unsigned long int DB_ModStart();
 
 extern int ActivesModules[NMOD];
+extern int IO_W_Dirty;
 
 extern void DB_SetObject();
 extern int DB_Object();

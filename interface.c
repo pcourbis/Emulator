@@ -1,6 +1,9 @@
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
+#include <X11/Xlib.h>
+#include <X11/Xft/Xft.h>
 #include "db.h"
 #include "interface.h"
 
@@ -14,31 +17,62 @@ void InitAnnShapes();
 void PlcDrawCenteredString();
 GC mygc;
 Font myfont;
+XFontStruct *myfontstruct = NULL;
+
+/* Antialiased font used when zooming (NULL : core font myfontstruct) */
+XftFont *myxftfont = NULL;
+XftDraw *myxftdraw = NULL;
+XftColor myxftcolor;
 
 int ControlIconified = 0;
 
-#define TOPGAP			20
-#define BOTTOMGAP		20
-#define ANNWIDTH		131
-#define	ANNHEIGTH		10
+/* Display magnification factor, set by the --zoom option (1 = no zoom).
+   It may be a decimal value : every on-screen size below is expressed in
+   unzoomed pixels and scaled through ZOOM(), which rounds to the nearest
+   pixel. Derived sizes are built from these rounded values, so the layout
+   stays consistent. */
+double Zoom = 1.0;
+
+#define ZOOM(v)			((int)((v)*Zoom + 0.5))
+
+/* The calculator window uses an integer zoom : Zoom rounded to the nearest
+   integer, or less if the window would not fit on the screen (see
+   SetCalcZoom). Every pixel of the LCD is then drawn as a square of
+   CalcZoom x CalcZoom screen pixels (1 at x1, 4 at x2, 9 at x3). The
+   control window (disassembly, buttons, registers) uses the decimal Zoom. */
+int CalcZoom = 1;
+
+#define HZOOM(v)		((v)*CalcZoom)
+
+/* The font is shared by the control window and the calculator keys : it
+   must fit in the smaller of the two zoomed character cells */
+#define FONTCELL(v)		(ZOOM(v) < HZOOM(v) ? ZOOM(v) : HZOOM(v))
+
+#define LCDWIDTH		131		/* LCD size, in calculator pixels */
+#define LCDHEIGTH		64
+
+#define TOPGAP			HZOOM(20)
+#define BOTTOMGAP		HZOOM(20)
+#define ANNWIDTH		HZOOM(LCDWIDTH)
+#define	ANNHEIGTH		HZOOM(10)
 #define SCREENWIDTH		ANNWIDTH
-#define SCREENHEIGTH	64
-#define SCRBOTGAT		20
+#define SCREENHEIGTH	HZOOM(LCDHEIGTH)
+#define SCRBOTGAT		HZOOM(20)
 #define KBDVSTART		(TOPGAP+ANNHEIGTH+SCREENHEIGTH+SCRBOTGAT)
 
 #define DISPLAYW		SCREENWIDTH
 #define DISPLAYH		(ANNHEIGTH+SCREENHEIGTH)
 
-#define SCREENHMRGN		20
+#define SCREENHMRGN		HZOOM(20)
 #define MAINWINDOWWIDTH	(2*SCREENHMRGN+SCREENWIDTH)
 
-#define STDKEYWIDTH		18
-#define KEYHEIGHT		10
-#define KEYHGAP			5
-#define KEYVGAP			5
+#define STDKEYWIDTH		HZOOM(18)
+#define KEYHEIGHT		HZOOM(10)
+#define KEYHGAP			HZOOM(5)
+#define KEYVGAP			HZOOM(5)
 
-#define BORDERWIDTH		10
-#define BORDERHEIGTH	10
+#define BORDERWIDTH		HZOOM(10)
+#define BORDERHEIGTH	HZOOM(10)
 
 #define KBDWIDTH		(6*STDKEYWIDTH+5*KEYHGAP)
 #define KBDHMRGN		((MAINWINDOWWIDTH-KBDWIDTH)/2)
@@ -51,7 +85,8 @@ int ControlIconified = 0;
 
 #define MAINWINDOWHEIGHT	(KBDVSTART+	KBDHEIGHT+BOTTOMGAP)
 
-#define BORDER			1
+#define BORDER			HZOOM(1)	/* border in the calculator window */
+#define CBORDER			ZOOM(1)		/* border in the control window */
 
 Display *mydisplay;
 unsigned long black, white;
@@ -123,13 +158,13 @@ int i, j;
 	}
 }
 
-#define DESASSWIDTH		600
+#define DESASSWIDTH		ZOOM(600)
 #define DESASSNLINE		12
 #define LINECWIDTH		80 /* a regler ! */
-#define DESASSLINEHEIGTH	10
+#define DESASSLINEHEIGTH	ZOOM(10)
 #define DESASSHEIGTH	(DESASSNLINE*DESASSLINEHEIGTH)
-#define DESASSHMRG		20
-#define DESASSVMARGIN	20
+#define DESASSHMRG		ZOOM(20)
+#define DESASSVMARGIN	ZOOM(20)
 #define CONTROLWIDTH	(DESASSHMRG*2+DESASSWIDTH)
 
 int keypushed[9][6];
@@ -143,7 +178,7 @@ Window w;
 	for(i=0;i<9;++i) for(j=0;j<6;++j) keypushed[i][j] = -1;
 
 	Keyboard = XCreateSimpleWindow(mydisplay, w, KBDHMRGN, KBDVSTART,
-								   KBDWIDTH+2, KBDHEIGHT+2,
+								   KBDWIDTH+2*BORDER, KBDHEIGHT+2*BORDER,
 								   0, black,
 								   white);
 
@@ -156,7 +191,7 @@ Window w;
 		x = 0;
 		for(j=0;j<6;++j)
 		{
-			keys[i][j] = PlcCreateStdKey(Keyboard, x, y, KeyTexts[i][j]);
+			keys[i][j] = PlcCreateStdKey(Keyboard, x, y);
 			XSelectInput(mydisplay, keys[i][j], ButtonPressMask);
 			XMapWindow(mydisplay, keys[i][j]);
 			keypushed[i][j] = 0;
@@ -168,7 +203,7 @@ Window w;
 		y += KEYHEIGHT + KEYVGAP;
 	}
 	x = 0;
-	keys[4][0] = PlcCreateEnterKey(Keyboard, x, y, KeyTexts[i][j]);
+	keys[4][0] = PlcCreateEnterKey(Keyboard, x, y);
 	XSelectInput(mydisplay, keys[4][0], ButtonPressMask);
 	XMapWindow(mydisplay, keys[4][0]);
 	keypushed[4][0] = 0;
@@ -177,13 +212,13 @@ Window w;
 	keywidth[4][0]  = ENTERWIDTH;
 	for(i=1;i<5; ++i)
 	{
-		keys[4][i] = PlcCreateStdKey(Keyboard, x, y, KeyTexts[i][j]);
+		keys[4][i] = PlcCreateStdKey(Keyboard, x, y);
 		XSelectInput(mydisplay, keys[4][i], ButtonPressMask);
 		XMapWindow(mydisplay, keys[4][i]);
 		keypushed[4][i] = 0;
 		x += STDKEYWIDTH + KEYHGAP;
 		keyheigth[4][i] = KEYHEIGHT; 
-		keywidth[4][i]  = BIGKEYWIDTH;
+		keywidth[4][i]  = STDKEYWIDTH;	/* same size as the window above */
 	}
 
 	y += KEYHEIGHT + KEYVGAP;
@@ -191,7 +226,7 @@ Window w;
 	for(i=5;i<9;++i)
 	{
 		x = 0;
-		keys[i][0] = PlcCreateStdKey(Keyboard, x, y, KeyTexts[i][j]);
+		keys[i][0] = PlcCreateStdKey(Keyboard, x, y);
 		XSelectInput(mydisplay, keys[i][0], ButtonPressMask);
 		XMapWindow(mydisplay, keys[i][0]);
 		keyheigth[i][0] = KEYHEIGHT; 
@@ -214,18 +249,9 @@ Window w;
 	}
 }
 
-#define DESASSWIDTH		600
-#define DESASSNLINE		12
-#define LINECWIDTH		80 /* a regler ! */
-#define DESASSLINEHEIGTH	10
-#define DESASSHEIGTH	(DESASSNLINE*DESASSLINEHEIGTH)
-#define DESASSHMRG		20
-#define DESASSVMARGIN	20
-#define CONTROLWIDTH	(DESASSHMRG*2+DESASSWIDTH)
-
 #define COMMANDSSTART	(DESASSVMARGIN*2+DESASSHEIGTH)
-#define COMMANDHEIGTH	20
-#define COMMANDHMRG		20
+#define COMMANDHEIGTH	ZOOM(20)
+#define COMMANDHMRG		ZOOM(20)
 #ifdef WORK_IN_MEMORY
 #define COMMANDN		7
 #else
@@ -236,11 +262,11 @@ Window w;
 
 #define TEXTSTART		(COMMANDSSTART+COMMANDHEIGTH+DESASSVMARGIN)
 
-#define BOXWIDTH		6
-#define BOXHEIGTH		6
-#define BOXHMRG			5
+#define BOXWIDTH		ZOOM(6)
+#define BOXHEIGTH		ZOOM(6)
+#define BOXHMRG			ZOOM(5)
 #define TEXTWIDTH		(DESASSWIDTH-BOXWIDTH-BOXHMRG)
-#define BOXVMRG			(((TEXTHEIGTH-BOXHEIGTH) / 2)-3)
+#define BOXVMRG			(((TEXTHEIGTH-BOXHEIGTH) / 2)-ZOOM(3))
 #define TEXTHEIGTH		DESASSLINEHEIGTH
 #define TEXTNLINES		CONTROL_NLINES
 #define ALLTEXTHEIGTH	(TEXTHEIGTH*TEXTNLINES)
@@ -249,7 +275,7 @@ Window w;
 
 #define ALLTEXTSWIDTH	TEXTWIDTH
 
-#define BOTTOMMRG		20
+#define BOTTOMMRG		ZOOM(20)
 
 
 #define CONTROLHEIGTH	(TEXTSTART + ALLTEXTHEIGTH + BOTTOMMRG /* +... */ )
@@ -276,33 +302,86 @@ char *OriginalButtonText[COMMANDN] =
 #endif
 };
 
-#define ASCEND	3
+/* Baseline that vertically centers a text line of the current font in a
+   window of the given height (computed from the real font metrics, so it
+   suits every font chosen by the zoom) */
+static int TextBaseline(int height)
+{
+	int ascent, descent;
+
+	if(myxftfont != NULL)
+	{
+		ascent  = myxftfont->ascent;
+		descent = myxftfont->descent;
+	}
+	else
+	{
+		ascent  = myfontstruct->ascent;
+		descent = myfontstruct->descent;
+	}
+
+	return (height - (ascent + descent)) / 2 + ascent;
+}
+
+/* Draw a Latin-1 string with the current font (antialiased if possible).
+   The window is expected to have been cleared beforehand. */
+static void PlcDrawString(Window win, int x, int y, char *txt)
+{
+	if(myxftfont != NULL)
+	{
+		XftDrawChange(myxftdraw, win);
+		XftDrawString8(myxftdraw, &myxftcolor, myxftfont, x, y,
+						(const FcChar8 *)txt, strlen(txt));
+	}
+	else
+	{
+		XSetFunction(mydisplay, mygc, GXset);
+		XDrawImageString(mydisplay, win, mygc, x, y, txt, strlen(txt));
+	}
+}
+
+/* Deferred drawing (used while running) : the texts are only updated in
+   memory, and drawn by FlushDeferredDrawing(). Drawing every instruction
+   was the main cost of a run. */
+int DeferDrawing = 0;
+static int DesassChanged = 0;
+static unsigned char TextChanged[TEXTNLINES];
 
 void WriteDesassText()
 {
 	int i;
+
+	if(DeferDrawing)
+	{
+		DesassChanged = 1;
+		return;
+	}
+	DesassChanged = 0;
 
 	if(ControlIconified==1) return;
 
 	for(i=0; i<DESASSNLINE; ++i)
 	{
 		XClearWindow(mydisplay, DesassLines[i]);
-		XSetFunction(mydisplay, mygc, GXset);
-		XDrawImageString(mydisplay, DesassLines[i], mygc, 0,
-			DESASSLINEHEIGTH-ASCEND, desasslinestext[i],
-			strlen(desasslinestext[i]));
+		PlcDrawString(DesassLines[i], 0, TextBaseline(DESASSLINEHEIGTH),
+						desasslinestext[i]);
 	}
 }
 
 void DrawTextText(i)
 int i;
 {
+	if(DeferDrawing)
+	{
+		TextChanged[i] = 1;
+		return;
+	}
+	TextChanged[i] = 0;
+
 	if(ControlIconified==1) return;
 
 	XClearWindow(mydisplay, TextLines[i]);
-	XSetFunction(mydisplay, mygc, GXset);
-	XDrawImageString(mydisplay, TextLines[i], mygc, 0,
-		TEXTHEIGTH-ASCEND, textlinestext[i], strlen(textlinestext[i]));
+	PlcDrawString(TextLines[i], 0, TextBaseline(TEXTHEIGTH), textlinestext[i]);
 }
 
 void RefreshTextText()
@@ -312,6 +391,21 @@ void RefreshTextText()
 	{
 		DrawTextText(i);
 	}
+}
+
+/* Draw what changed while drawing was deferred */
+void FlushDeferredDrawing()
+{
+	int i, saved = DeferDrawing;
+
+	DeferDrawing = 0;
+	if(DesassChanged) WriteDesassText();
+	for(i=0; i<TEXTNLINES; ++i)
+	{
+		if(TextChanged[i]) DrawTextText(i);
+	}
+	DeferDrawing = saved;
+	XFlush(mydisplay);
 }
 
 void PlcDrawCenteredString(dsp, win, gc, width, heigth, txt)
@@ -326,6 +420,22 @@ char *txt;
 	int w, h;
 	int mh, mv;
 	int sh, sv;
+
+	if(myxftfont != NULL)
+	{
+		XGlyphInfo g;
+
+		XftTextExtents8(dsp, myxftfont, (const FcChar8 *)txt, strlen(txt), &g);
+		/* horizontally : centered ink (g.x : origin relative to the ink);
+		   vertically : font metrics, so that every label shares the same
+		   baseline whatever its letters (descenders...) */
+		sh = (width - g.width) / 2 + g.x;
+		sv = TextBaseline(heigth);
+		XftDrawChange(myxftdraw, win);
+		XftDrawString8(myxftdraw, &myxftcolor, myxftfont, sh, sv,
+						(const FcChar8 *)txt, strlen(txt));
+		return;
+	}
 
 	XQueryTextExtents(dsp, myfont, txt, strlen(txt), &dir, &asc, &desc, &infos);
 
@@ -362,7 +472,7 @@ void PushTextIntoLineTextBuffer(txt)
 char *txt;
 {
 	int n=0;
-	int i, c, l, m;
+	int i, c, l, m, pos;
 
 	i = l = 0;
 	n=1;
@@ -383,7 +493,11 @@ char *txt;
 		}
 	}
 
-	/* n = nbr line to push */
+	/* n = nbr line to push ; if there are more lines than the window
+	   can hold, only the last DESASSNLINE ones are kept (m starts < 0) */
+
+	m = DESASSNLINE-n;
+	if(n > DESASSNLINE) n = DESASSNLINE;
 
 	for(i=0; i<DESASSNLINE-n; ++i)
 	{
@@ -393,32 +507,31 @@ char *txt;
 	/* scroll done, do push text */
 
 	i = l = 0;
-	m = DESASSNLINE-n;
-	n = 0;
+	pos = 0;
 	while((c=txt[i++])!='\0')
 	{
 		if(c=='\n')
 		{
-			desasslinestext[m][n] = '\0';
+			if(m>=0) desasslinestext[m][pos] = '\0';
 			++m;
-			n = 0;
+			pos = 0;
 			l = 0;
 		}
 		else
 		{
-			desasslinestext[m][n] = c;
-			++n;
+			if(m>=0) desasslinestext[m][pos] = c;
+			++pos;
 			++l;
 			if(l>LINECWIDTH)
 			{
-				desasslinestext[m][n] = '\0';
+				if(m>=0) desasslinestext[m][pos] = '\0';
 				++m;
-				n = 0;
+				pos = 0;
 				l = 0;
 			}
 		}
 	}
-	desasslinestext[m][n] = '\0';
+	if(m>=0) desasslinestext[m][pos] = '\0';
 		
 	WriteDesassText();
 }
@@ -427,9 +540,17 @@ void WriteTextIntoTextWidgets(n, txt)
 int n;
 char *txt;
 {
-	if(strcmp(txt, textlinestext[n])==0) return;
-	if(n>=TEXTNLINES) return;
-	strncpy(textlinestext[n], txt, TEXTLINECWIDTH);
+	size_t l;
+
+	if(n<0 || n>=TEXTNLINES) return;
+	if(strncmp(txt, textlinestext[n], TEXTLINECWIDTH)==0) return;
+
+	/* keep at most TEXTLINECWIDTH characters (truncation is intended) */
+	l = strlen(txt);
+	if(l > TEXTLINECWIDTH) l = TEXTLINECWIDTH;
+	memcpy(textlinestext[n], txt, l);
+	textlinestext[n][l] = '\0';
+
 	DrawTextText(n);
 }
 
@@ -485,7 +606,7 @@ void PlcCreateControlWindow()
 	int i;
 
 	Control = XCreateSimpleWindow(mydisplay, DefaultRootWindow(mydisplay),
-		0, 0, CONTROLWIDTH, CONTROLHEIGTH, 1, black, white);
+		0, 0, CONTROLWIDTH, CONTROLHEIGTH, CBORDER, black, white);
 
 	Desass = XCreateSimpleWindow(mydisplay, Control,
 		DESASSHMRG, DESASSVMARGIN, DESASSWIDTH, DESASSHEIGTH, 0, black, white);
@@ -510,7 +631,7 @@ void PlcCreateControlWindow()
 	{
 		Buttons[i] = XCreateSimpleWindow(mydisplay, Control, 
 						DESASSHMRG+i*(COMMANDBTN+COMMANDHMRG), COMMANDSSTART,
-						COMMANDBTN, COMMANDHEIGTH, 1, black, white);
+						COMMANDBTN, COMMANDHEIGTH, CBORDER, black, white);
 
 		XMapWindow(mydisplay, Buttons[i]);
 		XMapWindow(mydisplay, Buttons[i]);
@@ -538,7 +659,7 @@ void PlcCreateControlWindow()
 		{
 			Boxes[i] = XCreateSimpleWindow(mydisplay, AllTexts,
 					0, i*TEXTHEIGTH+BOXVMRG, BOXWIDTH, BOXHEIGTH,
-					1, black, white);
+					CBORDER, black, white);
 
 			XMapWindow(mydisplay, Boxes[i]);
 
@@ -567,8 +688,354 @@ void PlcCreateControlWindow()
 	XMapRaised(mydisplay, Control);
 }
 
-char *title = "48 emulator-V2.1";
+char *title = "48 emulator-V2.2";
 
+#define HP48BORDER		5		/* border of the calculator top-level window */
+
+/* Part of the screen the windows may use : the rest is left for the window
+   manager decorations (title bars) and the task bar. */
+#define SCREEN_USABLE_WIDTH		0.98
+#define SCREEN_USABLE_HEIGTH	0.92
+
+/* Does the calculator window fit on a sw x sh screen with the zoom cz ?
+   Its sizes are proportional to CalcZoom, so they are computed at
+   CalcZoom = 1 and scaled (cz may be a decimal value here). */
+static int CalcFits(double cz, int sw, int sh)
+{
+	int saved = CalcZoom;
+	int w, h;
+
+	CalcZoom = 1;
+	w = MAINWINDOWWIDTH;
+	h = MAINWINDOWHEIGHT;
+	CalcZoom = saved;
+
+	return w*cz + 2*HP48BORDER <= (int)(sw * SCREEN_USABLE_WIDTH) &&
+		   h*cz + 2*HP48BORDER <= (int)(sh * SCREEN_USABLE_HEIGTH);
+}
+
+/* Integer zoom of the calculator window : Zoom rounded to the nearest
+   integer, decreased (down to 1) while the window does not fit on the
+   screen. */
+static void SetCalcZoom(int sw, int sh)
+{
+	CalcZoom = (int)(Zoom + 0.5);
+	if(CalcZoom < 1) CalcZoom = 1;
+
+	while(CalcZoom > 1 && !CalcFits(CalcZoom, sw, sh)) --CalcZoom;
+
+	if((double)CalcZoom != Zoom)
+	{
+		fprintf(stderr, "Calculator window : zoom x%d\n", CalcZoom);
+	}
+}
+
+/* Do both top-level windows, at the current Zoom, fit on a sw x sh screen ?
+   (the calculator window is tested at the decimal Zoom : SetCalcZoom
+   then chooses an integer zoom that fits) */
+static int WindowsFit(int sw, int sh)
+{
+	int uw = (int)(sw * SCREEN_USABLE_WIDTH);
+	int uh = (int)(sh * SCREEN_USABLE_HEIGTH);
+
+	if(CONTROLWIDTH + 2*CBORDER > uw || CONTROLHEIGTH + 2*CBORDER > uh)
+		return 0;
+
+	if(!CalcFits(Zoom, sw, sh))
+		return 0;
+
+	return 1;
+}
+
+/* Biggest zoom in [ZOOM_MIN, ZOOM_MAX], by steps of 0.01, at which both
+   windows fit on a sw x sh screen. Returns 0 if they don't fit even at
+   ZOOM_MIN. */
+double BestZoomForScreen(int sw, int sh)
+{
+	double saved = Zoom;
+	double best = 0.0;
+	int k;
+
+	for(k = (int)(ZOOM_MAX*100 + 0.5); k >= (int)(ZOOM_MIN*100 + 0.5); --k)
+	{
+		Zoom = k / 100.0;
+		if(WindowsFit(sw, sh))
+		{
+			best = Zoom;
+			break;
+		}
+	}
+
+	Zoom = saved;
+	return best;
+}
+
+/* Set Zoom to the biggest value that fits on a sw x sh screen, and report
+   it ("name" is only used in the message). */
+void ApplyBestZoom(char *name, int sw, int sh)
+{
+	double z;
+
+	z = BestZoomForScreen(sw, sh);
+
+	if(z <= 0)
+	{
+		fprintf(stderr, "Warning : the windows don't fit on a %dx%d screen"
+				" even without zoom\n", sw, sh);
+		Zoom = ZOOM_MIN;
+	}
+	else
+	{
+		Zoom = z;
+		fprintf(stderr, "Screen %s (%dx%d) : zoom x%g\n", name, sw, sh, Zoom);
+	}
+}
+
+/* Set by "--max-zoom auto" : the zoom is computed from the real screen size
+   once the display is opened. */
+int ZoomAuto = 0;
+
+#define BASEFONT		"6x10"	/* font used without zoom */
+#define BASEFONTPIXELS	10		/* its pixel size */
+#define XLFDFIELDS		15		/* "" + the 14 fields of an XLFD name */
+
+/* Split an XLFD font name ("-foundry-family-weight-slant-setwidth-style-
+   pixels-points-resx-resy-spacing-avgwidth-registry-encoding") on its '-'.
+   Field 0 is the empty string before the leading '-', the pixel size is
+   field 7. Returns the number of fields found. */
+static int XlfdSplit(const char *name, char *buf, size_t size, char *fields[XLFDFIELDS])
+{
+	int n = 0;
+	char *p;
+
+	if(strlen(name) >= size) return 0;
+	strcpy(buf, name);
+
+	p = buf;
+	fields[n++] = p;
+	while(*p != '\0' && n < XLFDFIELDS)
+	{
+		if(*p == '-')
+		{
+			*p = '\0';
+			fields[n++] = p+1;
+		}
+		++p;
+	}
+	return n;
+}
+
+/* Font categories, from the most to the least wanted. Core X fonts are
+   drawn without anti-aliasing : bitmap fonts designed for the screen look
+   sharp, while outline (scalable) fonts look thin and jagged, so they are
+   only used when no bitmap font comes close to the wanted size. */
+#define TIER_PREFERRED	0	/* bitmap, family in PreferredFamilies */
+#define TIER_BITMAP		1	/* other bitmap fonts (courier...) */
+#define TIER_SCALABLE	2	/* outline fonts, instantiated at the exact size */
+#define NTIERS			3
+
+/* A bitmap font is good enough if it is at least this fraction of the
+   wanted size (otherwise the next category is tried) */
+#define FONT_MIN_RATIO	0.75
+
+/* Screen bitmap families, best first (at equal size, the first one wins) */
+static const char *PreferredFamilies[] =
+{
+	"terminus",
+	"fixed",
+	NULL
+};
+
+static int FamilyRank(const char *family)
+{
+	int i;
+
+	for(i=0; PreferredFamilies[i] != NULL; ++i)
+	{
+		if(strcasecmp(family, PreferredFamilies[i]) == 0) return i;
+	}
+	return -1;
+}
+
+/* Load a fixed-width font whose size matches the zoom factor (target size :
+   BASEFONTPIXELS*Zoom pixels, never exceeded). The categories above are
+   tried in order; in each one the biggest font wins. Falls back to the
+   biggest bitmap font found, then to BASEFONT. */
+static XFontStruct *LoadZoomedFont()
+{
+	static const char *patterns[] =
+	{
+		"-*-*-medium-r-normal--*-*-*-*-c-*-iso8859-1",
+		"-*-*-medium-r-normal--*-*-*-*-m-*-iso8859-1",
+		NULL
+	};
+	char **list;
+	int count, i, p, n, px, target, tier, rank, t;
+	char buf[300], candidate[300];
+	char best[NTIERS][300];
+	int bestpx[NTIERS], bestrank[NTIERS];
+	char *f[XLFDFIELDS];
+	char *chosen = NULL;
+	XFontStruct *fs;
+
+	target = FONTCELL(BASEFONTPIXELS);
+
+	if(target <= BASEFONTPIXELS) return XLoadQueryFont(mydisplay, BASEFONT);
+
+	for(t=0; t<NTIERS; ++t)
+	{
+		bestpx[t] = 0;
+		bestrank[t] = 0;
+		best[t][0] = '\0';
+	}
+
+	for(p=0; patterns[p] != NULL; ++p)
+	{
+		list = XListFonts(mydisplay, patterns[p], 10000, &count);
+		if(list == NULL) continue;
+
+		for(i=0; i<count; ++i)
+		{
+			n = XlfdSplit(list[i], buf, sizeof(buf), f);
+			if(n != XLFDFIELDS) continue;
+
+			px = atoi(f[7]);
+			rank = FamilyRank(f[2]);
+
+			if(px == 0)
+			{
+				tier = TIER_SCALABLE;
+				px = target;
+				snprintf(candidate, sizeof(candidate),
+					"-%s-%s-%s-%s-%s-%s-%d-*-*-*-%s-*-%s-%s",
+					f[1], f[2], f[3], f[4], f[5], f[6], target,
+					f[11], f[13], f[14]);
+			}
+			else
+			{
+				if(px > target) continue;
+				tier = (rank >= 0) ? TIER_PREFERRED : TIER_BITMAP;
+				snprintf(candidate, sizeof(candidate), "%s", list[i]);
+			}
+
+			if(px > bestpx[tier] ||
+			   (px == bestpx[tier] && tier == TIER_PREFERRED && rank < bestrank[tier]))
+			{
+				bestpx[tier] = px;
+				bestrank[tier] = rank;
+				strcpy(best[tier], candidate);
+			}
+		}
+		XFreeFontNames(list);
+	}
+
+	/* first category whose best font is close enough to the target */
+	for(t=0; t<NTIERS && chosen == NULL; ++t)
+	{
+		if(bestpx[t] > BASEFONTPIXELS && bestpx[t] >= FONT_MIN_RATIO * target)
+		{
+			chosen = best[t];
+		}
+	}
+
+	/* otherwise, the biggest bitmap font, even if rather small */
+	if(chosen == NULL)
+	{
+		t = (bestpx[TIER_PREFERRED] >= bestpx[TIER_BITMAP]) ?
+				TIER_PREFERRED : TIER_BITMAP;
+		if(bestpx[t] > BASEFONTPIXELS) chosen = best[t];
+	}
+
+	if(chosen != NULL)
+	{
+		fs = XLoadQueryFont(mydisplay, chosen);
+		if(fs != NULL)
+		{
+			fprintf(stderr, "Zoom x%g : using font %s\n", Zoom, chosen);
+			return fs;
+		}
+	}
+
+	fprintf(stderr, "Zoom x%g : no bigger fixed font found, using %s\n",
+			Zoom, BASEFONT);
+	return XLoadQueryFont(mydisplay, BASEFONT);
+}
+
+
+/* Antialiased (Xft) monospace families, best first */
+static const char *XftFamilies[] =
+{
+	"Liberation Mono",
+	"DejaVu Sans Mono",
+	"Source Code Pro",
+	NULL
+};
+
+/* Width of a character cell of BASEFONT */
+#define BASEFONTWIDTH	6
+
+/* Open an antialiased font for the current zoom : the biggest pixel size
+   whose line height and character width fit in the zoomed BASEFONT cell.
+   Returns NULL without zoom (BASEFONT is sharper at that size) or if none
+   of XftFamilies is installed. */
+static XftFont *LoadXftFont(int screen)
+{
+	int f, px, cellh, cellw;
+	char name[100];
+	XftFont *font;
+	FcChar8 *family;
+
+	cellh = FONTCELL(BASEFONTPIXELS);
+	cellw = FONTCELL(BASEFONTWIDTH);
+
+	if(cellh <= BASEFONTPIXELS) return NULL;
+
+	for(f=0; XftFamilies[f] != NULL; ++f)
+	{
+		for(px=cellh; px>BASEFONTPIXELS; --px)
+		{
+			snprintf(name, sizeof(name), "%s:pixelsize=%d:antialias=true",
+					XftFamilies[f], px);
+			font = XftFontOpenName(mydisplay, screen, name);
+			if(font == NULL) break;
+
+			/* fontconfig always returns something : check the family */
+			if(FcPatternGetString(font->pattern, FC_FAMILY, 0, &family)
+					!= FcResultMatch ||
+			   strcasecmp((char *)family, XftFamilies[f]) != 0)
+			{
+				XftFontClose(mydisplay, font);
+				break;
+			}
+
+			if(font->ascent + font->descent <= cellh &&
+			   font->max_advance_width <= cellw)
+			{
+				fprintf(stderr, "Zoom x%g : using font %s (antialiased)\n",
+						Zoom, name);
+				return font;
+			}
+			XftFontClose(mydisplay, font);
+		}
+	}
+	return NULL;
+}
+
+/* Text color for Xft : the same as the foreground pixel of mygc */
+static void AllocXftColor(int screen, unsigned long pixel)
+{
+	XColor c;
+	XRenderColor rc;
+
+	c.pixel = pixel;
+	XQueryColor(mydisplay, DefaultColormap(mydisplay, screen), &c);
+	rc.red = c.red;
+	rc.green = c.green;
+	rc.blue = c.blue;
+	rc.alpha = 0xffff;
+	XftColorAllocValue(mydisplay, DefaultVisual(mydisplay, screen),
+			DefaultColormap(mydisplay, screen), &rc, &myxftcolor);
+}
 
 void CreateWindows(argc, argv)
 int argc;
@@ -587,6 +1054,14 @@ char **argv;
 
 	myscreen = DefaultScreen(mydisplay);
 
+	if(ZoomAuto)
+	{
+		ApplyBestZoom("auto", DisplayWidth(mydisplay, myscreen),
+							  DisplayHeight(mydisplay, myscreen));
+	}
+	SetCalcZoom(DisplayWidth(mydisplay, myscreen),
+				   DisplayHeight(mydisplay, myscreen));
+
 	black = WhitePixel(mydisplay, myscreen);
 	white = BlackPixel(mydisplay, myscreen);
 	/*
@@ -599,19 +1074,34 @@ char **argv;
 	myhint.flags = PPosition;
 
 	hp48 = XCreateSimpleWindow(mydisplay, DefaultRootWindow(mydisplay),
-		myhint.x, myhint.y, myhint.width, myhint.height,  5,
+		myhint.x, myhint.y, myhint.width, myhint.height,  HP48BORDER,
 		black, white);
 
 	mygc = XCreateGC(mydisplay, hp48, 0, 0);
-	myfont = XLoadFont(mydisplay,
-				"6x10");
-				/* "-misc-*-medium-*-normal-*-10-110-75-*-c-75-*-*"); */
-	XSetFont(mydisplay, mygc, myfont);
+	myxftfont = LoadXftFont(myscreen);
+	if(myxftfont != NULL)
+	{
+		myxftdraw = XftDrawCreate(mydisplay, hp48,
+				DefaultVisual(mydisplay, myscreen),
+				DefaultColormap(mydisplay, myscreen));
+		AllocXftColor(myscreen, black);
+	}
+	else
+	{
+		myfontstruct = LoadZoomedFont();
+		if(myfontstruct == NULL)
+		{
+			fprintf(stderr, "unable to load font %s...\n", BASEFONT);
+			exit(1);
+		}
+		myfont = myfontstruct->fid;
+		XSetFont(mydisplay, mygc, myfont);
+	}
 	XSetBackground(mydisplay, mygc, white);
 	XSetForeground(mydisplay, mygc, black);
 
 	hp48Display = XCreateSimpleWindow(mydisplay, hp48, SCREENHMRGN, TOPGAP,
-			DISPLAYW, DISPLAYH, 1, black, white);
+			DISPLAYW, DISPLAYH, BORDER, black, white);
 
 	XMapWindow(mydisplay, hp48Display);
 
@@ -700,6 +1190,8 @@ Window key;
 	int i, j;
 	int kn;
 
+// FIXME : find a way to automagically release key (but the [ON] key) when RTI is raised
+
 	for(i=0;i<9;++i)
 	{
 		for(j=0;j<6;++j)
@@ -720,6 +1212,7 @@ Window key;
 						Interrupt_Pending |= 1;
 						InterruptClass |= INTERRUPTION_KEYBOARD;
 					}
+
 				}
 
 				return;
@@ -727,6 +1220,33 @@ Window key;
 		}
 	}
 }
+
+#ifdef AUTORELEASE_KEYS
+void AutoreleaseKeys()
+{
+	int i, j;
+	int kn;
+
+// FIXME : find a way to automagically release key (but the [ON] key) when RTI is raised
+
+	for(i=0;i<9;++i)
+	{
+		for(j=0;j<6;++j)
+		{
+			if ( i == 8 && j == 0 ) continue; // NOT FOR THE ON KEY
+
+			if ( keypushed[i][j] == 1 )
+			{
+				keypushed[i][j] = 0;
+				kn = KeyWinToNumber(i, j);
+				if(kn >= 0) keymask[kn] = 0;
+				RedrawKey(i, j);
+			}
+		}
+	}
+}
+#endif
+
 
 extern unsigned long int Registre_PC;
 extern void DisplayState();
@@ -742,14 +1262,14 @@ Window box;
 	if(box == Boxes[REGISTERS_PC])
 	{
 		DisplayState();
-		sprintf(buffer, "%05X", Registre_PC);
+		sprintf(buffer, "%05lX", Registre_PC);
 		if(getaddr("Jump to address : ", &v, buffer)==0)
 		{
 			return;
 		}
 		Registre_PC=v;
 		DisplayState();
-		sprintf(buffer, "\n--> Jump to %05X\n", Registre_PC);
+		sprintf(buffer, "\n--> Jump to %05lX\n", Registre_PC);
 		PushTextIntoLineTextBuffer(buffer);
 		return;
 	}
@@ -984,7 +1504,7 @@ Window btn;
 
 		if(breakf)
 		{
-			sprintf(buffer, "Breakpoint at %05X", breaka);
+			sprintf(buffer, "Breakpoint at %05lX", breaka);
 			WriteTextIntoTextWidgets(STATUS_BREAK, buffer);
 			strcpy(ButtonTxt[BUTTON_BREAK], "Clr Brk");
 			RefreshButton(BUTTON_BREAK);
@@ -1107,6 +1627,16 @@ int ProcessXEventsIfNecessary()
 void CloseWindows()
 {
 	XFreeGC(mydisplay, mygc);
+	if(myxftfont != NULL)
+	{
+		int s = DefaultScreen(mydisplay);
+
+		XftDrawDestroy(myxftdraw);
+		XftColorFree(mydisplay, DefaultVisual(mydisplay, s),
+					 DefaultColormap(mydisplay, s), &myxftcolor);
+		XftFontClose(mydisplay, myxftfont);
+	}
+	if(myfontstruct != NULL) XFreeFont(mydisplay, myfontstruct);
 	XDestroyWindow(mydisplay, hp48);
 	XCloseDisplay(mydisplay);
 }
@@ -1123,7 +1653,9 @@ int x, y, p;
 	{
 		XSetFunction(mydisplay, mygc, GXclear);
 	}
-	XDrawPoint(mydisplay, GraphicScreen, mygc, x, y);
+	/* one calculator pixel = a square of CalcZoom x CalcZoom screen pixels */
+	XFillRectangle(mydisplay, GraphicScreen, mygc,
+					HZOOM(x), HZOOM(y), CalcZoom, CalcZoom);
 }
 void PlcClearAnnunciators()
 {
@@ -1202,28 +1734,30 @@ unsigned char transmitting[8][8] =
 	{0, 0, 0, 0, 0, 0, 0, 0} 
 };
 
-XPoint leftshiftshape[100];
+/* Each lit pixel of an annunciator is stored as a zoomed square */
+
+XRectangle leftshiftshape[64];
 int    leftshiftn;
 
-XPoint rightshiftshape[100];
+XRectangle rightshiftshape[64];
 int    rightshiftn;
 
-XPoint alphashape[100];
+XRectangle alphashape[64];
 int    alphan;
 
-XPoint warningshape[100];
+XRectangle warningshape[64];
 int    warningn;
 
-XPoint busyshape[100]; 
+XRectangle busyshape[64];
 int    busyn;
 
-XPoint transmittingshape[100];
+XRectangle transmittingshape[64];
 int    transmittingn;
 
-int InitAnnShape(x, btm, points)
+int InitAnnShape(x, btm, rects)
 int x;
 unsigned char btm[8][8];
-XPoint *points;
+XRectangle *rects;
 {
 	int i, j, k;
 
@@ -1234,34 +1768,36 @@ XPoint *points;
 		{
 			if(btm[i][j]!=0)
 			{
-				points[k].x = j+x;
-				points[k].y = i;
+				rects[k].x = HZOOM(j+x);
+				rects[k].y = HZOOM(i);
+				rects[k].width = CalcZoom;
+				rects[k].height = CalcZoom;
 				++k;
 			}
 		}
 
 	return k;
 }
-				
+
+/* x positions are given in calculator pixels (InitAnnShape zooms them) */
 void InitAnnShapes()
 {
-	leftshiftn = InitAnnShape(5 + 0*(ANNWIDTH/6), leftshift, leftshiftshape);
-	rightshiftn = InitAnnShape(5 + 1*(ANNWIDTH/6), rightshift, rightshiftshape);
-	alphan = InitAnnShape(5 + 2*(ANNWIDTH/6), alpha, alphashape);
-	warningn = InitAnnShape(5 + 3*(ANNWIDTH/6), warning, warningshape);
-	busyn = InitAnnShape(5 + 4*(ANNWIDTH/6), busy, busyshape);
-	transmittingn = InitAnnShape(5 + 5*(ANNWIDTH/6), transmitting, transmittingshape);
+	leftshiftn = InitAnnShape(5 + 0*(LCDWIDTH/6), leftshift, leftshiftshape);
+	rightshiftn = InitAnnShape(5 + 1*(LCDWIDTH/6), rightshift, rightshiftshape);
+	alphan = InitAnnShape(5 + 2*(LCDWIDTH/6), alpha, alphashape);
+	warningn = InitAnnShape(5 + 3*(LCDWIDTH/6), warning, warningshape);
+	busyn = InitAnnShape(5 + 4*(LCDWIDTH/6), busy, busyshape);
+	transmittingn = InitAnnShape(5 + 5*(LCDWIDTH/6), transmitting, transmittingshape);
 }
 
 void DispIt(state, shape, n)
 int state;
-XPoint *shape;
+XRectangle *shape;
 int n;
 {
 	if(state) XSetFunction(mydisplay, mygc, GXset);
 	else			 XSetFunction(mydisplay, mygc, GXclear);
-	XDrawPoints(mydisplay, AnnunciatorsScreen, mygc, shape,
-						n, CoordModeOrigin);
+	XFillRectangles(mydisplay, AnnunciatorsScreen, mygc, shape, n);
 }
 
 void PlcDisplayAnnunciators(state)

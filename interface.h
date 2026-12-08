@@ -10,6 +10,18 @@ extern void PlcClearAnnunciators();
 extern void PlcDisplayAnnunciators();
 extern void WriteTextIntoTextWidgets();
 
+extern int DeferDrawing;	/* 1 : texts are drawn by FlushDeferredDrawing */
+extern void FlushDeferredDrawing(void);
+
+extern double Zoom;	/* display magnification factor (--zoom n) */
+
+#define ZOOM_MIN	1.0
+#define ZOOM_MAX	3.0
+
+extern double BestZoomForScreen(int sw, int sh);
+extern void ApplyBestZoom(char *name, int sw, int sh);
+extern int ZoomAuto;	/* --max-zoom auto : zoom computed in CreateWindows */
+
 #define STATUSLINES	8
 
 #define STATUS_MESSAGES	0
@@ -85,3 +97,5 @@ extern void WriteTextIntoTextWidgets();
 #define INTERRUPTION_KEYBOARD	0x4
 
 #define INTERRUPT_HANDLER	0x0000f
+
+#define AUTORELEASE_KEYS	1

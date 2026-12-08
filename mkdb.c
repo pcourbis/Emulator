@@ -23,9 +23,9 @@ void mkrom()
 	q.level = 0;
 
 
-	rom = fopen("rom", "r");
+	rom = fopen("rom", "rb");
 	sprintf(romr, "%s_r", DB_ROM);
-	romdb=fopen(romr, "w");
+	romdb=fopen(romr, "wb");
 
 	fwrite(&info, sizeof(struct dbinfo), 1, romdb);
 
@@ -66,7 +66,7 @@ int banks;
 
 	FILE *file;
 
-	file = fopen(name, "w");
+	file = fopen(name, "wb");
 
 	info.nbrofbanks = banks;
 	info.currentbank = 0;
@@ -134,7 +134,7 @@ int main()
 	mkcard(DB_CARD1, BCNTRLSIZE, 1, 1);
 	mkcard(DB_CARD2, CARD32SIZE, 1, 1);
 	mkcard(DB_CARD3, CARD128SIZE, 1, 1);
-	comments = fopen(COMMENTS, "w");
+	comments = fopen(COMMENTS, "wb");
 	fprintf(comments, "Comment's database\n");
 	fclose(comments);
 }

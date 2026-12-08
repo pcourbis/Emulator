@@ -1,7 +1,7 @@
 #include <string.h>
 #include <stdio.h>
 
-main()
+int main(void)
 {
 
 	int c;
@@ -11,4 +11,5 @@ main()
 		if(c==0x0A) putchar(0x0D);
 		putchar(c);
 	}
+	return 0;
 }
