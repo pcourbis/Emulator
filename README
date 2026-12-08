@@ -353,10 +353,13 @@ ou [PROTÉGÉ], ils ne sont pas corrigés à ce jour.
 10. db.c (DisplayIt) : écrit sur stderr mais vide le tampon du flux passé
     en paramètre.
 
-11. Format des fichiers .db : struct dbe et struct dbinfo contiennent des
-    long, dont la taille dépend de l'architecture (4 octets en 32 bits,
-    8 en 64 bits). Des fichiers créés par une version 32 bits sont
-    illisibles par une version 64 bits, et inversement.
+11. [CORRIGÉ] Format des fichiers .db : struct dbe et struct dbinfo
+    contenaient des long, dont la taille dépend du système (4 octets sous
+    Windows et en 32 bits, 8 sous Cygwin/Linux 64 bits). Elles utilisent
+    maintenant des types de taille fixe (int64_t, uint64_t, int32_t), qui
+    reproduisent le format de la version Cygwin 64 bits : les bases
+    existantes restent lisibles. Les fichiers .db sont aussi ouverts en mode
+    binaire.
 
 12. [PROTÉGÉ] em.c : fs() et fe() renvoient 999 pour un code de champ
     invalide (FieldF2aA contient 999 pour les codes 8 à 14). Perform1 et
