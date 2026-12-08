@@ -416,8 +416,8 @@ ou **[PROTÉGÉ]**, ils ne sont pas corrigés à ce jour.
     décimal (setdec). Elles suivent maintenant le mode, comme les mêmes
     instructions sur les autres champs (Bb8 à BbF) : complément à 10 (resp. 9)
     en décimal. Le tracé de courbes (y=x faux après les premiers pixels)
-    est correct depuis (testé en décembre 2026, case « Autorelease keys »
-    décochée).
+    est correct depuis (testé en décembre 2026, avec ou sans
+    « Autorelease keys »).
 
 14. `em.c` : à vérifier dans la documentation du Saturn. c+p+1 (809) et
     a=a+n / a=a-n (818) suivent le mode décimal ; sur le vrai processeur,
@@ -460,8 +460,8 @@ ou **[PROTÉGÉ]**, ils ne sont pas corrigés à ce jour.
   l'affichage est rempli de parasites) ;
 - certaines fonctions ne marchent pas pour une raison inconnue : le réglage de
   la date/heure ;
-- la fonctionnalité AUTORELEASE est incompatible avec certains menus (MATRIX,
-  PLOT...). Elle est activée par défaut et se désactive à tout moment en
+- la fonctionnalité AUTORELEASE est incompatible avec certains menus
+  (MATRIX...). Elle est activée par défaut et se désactive à tout moment en
   décochant la case « Autorelease keys » en bas de la fenêtre de supervision : les
   touches se relâchent alors par un second clic. Pour la supprimer
   complètement, mettre en commentaire `AUTORELEASE_KEYS` dans `interface.h` et
@@ -481,7 +481,7 @@ commentaires, ajout d'une fonction « AUTORELEASE » sur les touches (sauf la
 touche [ON] et les combinaisons de touches avec [ON]) pour éviter d'avoir à
 recliquer pour les désactiver (option à la compilation : `AUTORELEASE_KEYS`
 dans `interface.h`, activée par défaut). **Attention :** cette fonctionnalité
-empêche certains menus (MATRIX, PLOT...) de fonctionner.
+empêche certains menus (MATRIX...) de fonctionner.
 
 ### TODO
 

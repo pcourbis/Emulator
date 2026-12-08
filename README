@@ -398,8 +398,8 @@ ou [PROTÉGÉ], ils ne sont pas corrigés à ce jour.
     mode décimal (setdec). Elles suivent maintenant le mode, comme les
     mêmes instructions sur les autres champs (Bb8 à BbF) : complément à 10
     (resp. 9) en décimal. Le tracé de courbes (y=x faux après les
-    premiers pixels) est correct depuis (testé en décembre 2026, case
-    « Autorelease keys » décochée).
+    premiers pixels) est correct depuis (testé en décembre 2026, avec
+    ou sans « Autorelease keys »).
 
 14. em.c : à vérifier dans la documentation du Saturn. c+p+1 (809) et
     a=a+n / a=a-n (818) suivent le mode décimal ; sur le vrai processeur,
@@ -439,11 +439,11 @@ testé uniquement avec la HP48 pour des roms versions A, D, J, M, N et L.
 les bugs du Saturn ne sont pas émulés.
 L’extinction de l’écran n’est pas gérée (si on éteint la machine, l’affichage est remplis de parasites).
 certaines fonctions ne marchent pas pour une raison inconnue : le réglage de la date/heure.
-la fonctionnalité AUTORELEASE est incompatible avec certains menus (MATRIX, PLOT...). Elle est activée par défaut et se désactive à tout moment en décochant la case « Autorelease keys » en bas de la fenêtre de supervision : les touches se relâchent alors par un second clic. Pour la supprimer complètement, mettre en commentaire AUTORELEASE_KEYS dans interface.h et recompiler.
+la fonctionnalité AUTORELEASE est incompatible avec certains menus (MATRIX...). Elle est activée par défaut et se désactive à tout moment en décochant la case « Autorelease keys » en bas de la fenêtre de supervision : les touches se relâchent alors par un second clic. Pour la supprimer complètement, mettre en commentaire AUTORELEASE_KEYS dans interface.h et recompiler.
 
 Changelog
 
-Juin 2024 : ajout de déclarations explicites et d’includes pour éviter les warnings à la compilation, augmentation de la zone mémoire de stockage des commentaires, ajout d’une fonction « AUTORELEASE » sur les touches (sauf la touche [ON] et les combinaisons de touches avec [ON]) pour éviter d’avoir à reclicker pour les désactiver (option à la compilation : AUTORELEASE_KEYS dans interface.h, activée par défaut). ATTENTION : cette fonctionnalité empêche certains menus (MATRIX, PLOT...) de fonctionner.
+Juin 2024 : ajout de déclarations explicites et d’includes pour éviter les warnings à la compilation, augmentation de la zone mémoire de stockage des commentaires, ajout d’une fonction « AUTORELEASE » sur les touches (sauf la touche [ON] et les combinaisons de touches avec [ON]) pour éviter d’avoir à reclicker pour les désactiver (option à la compilation : AUTORELEASE_KEYS dans interface.h, activée par défaut). ATTENTION : cette fonctionnalité empêche certains menus (MATRIX...) de fonctionner.
 
 Décembre 2026 : corrections issues d'une revue du code, options --zoom et --max-zoom, zoom entier pour la calculatrice, texte lissé (Xft), accélération du mode Run, format des fichiers .db indépendant du système, documentation des outils (voir les sections ci-dessus), case à cocher « Autorelease keys » dans la fenêtre de supervision.
 
