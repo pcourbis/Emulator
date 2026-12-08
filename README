@@ -13,7 +13,7 @@ compiler avec « make »
 installer une copie de la ROM de la HP48 sous forme d’un dump hexadécimal dans le fichier « rom » (2369B108DAD...).
 lancer « mkdb » pour créer les banques de données
 lancer « emulator » pour lancer l’émulateur
-Remarque : sous Cygwin, l’émulation X.Window doit être lancée et « emulator » démarré dpuis une fenêtre ayant des droits d’affichage sur le serveur X (le mieux est de lancer un terminal depuis le menu X de Cygwin et de démarrer l’émulateur dedans).
+Remarque : sous Cygwin, l’émulation X.Window doit être lancée et « emulator » démarré depuis une fenêtre ayant des droits d’affichage sur le serveur X (le mieux est de lancer un terminal depuis le menu X de Cygwin et de démarrer l’émulateur dedans).
 
 Les Roms disponibles sont les suivantes :
 
@@ -33,7 +33,7 @@ Mode d’emploi de l’émulateur :
 
 Lorsque l’émulateur est lancé, en plus des messages affichés dans la console de lancement, deux fenêtres s’affichent :
 
-une représentation de la HP48 avec son écran et son clavier. Les touches du clavier sont cliquable (1 click pour enfoncer la touche, attendre le RTI, puis un second click pour la relâcher).
+une représentation de la HP48 avec son écran et son clavier. Les touches du clavier sont cliquables : 1 clic pour enfoncer la touche. Elle est relâchée automatiquement au RTI suivant (AUTORELEASE, voir plus bas), sauf la touche [ON] qui se relâche par un second clic.
  
 une fenêtre de supervision
 
@@ -407,16 +407,18 @@ Bugs :
 
 la vitesse (c’est lent, mais tout est émulé, y compris les cycles d’horloge)
 le contexte n’est pas sauvé lorsqu’on quitte l’émulateur. Il faut reprendre toute la séquence de boot au redémarrage.
-l’affichage est laid. En particulier les inscriptions du clavier ne sont pas toutes reprises et il faut avoir une 48 sous les yeux (ou une photo, voir ci-dessous) pour connaître toutes les affectations des touches.
+l’affichage est laid. En particulier les inscriptions du clavier ne sont pas toutes reprises et il faut avoir une 48 sous les yeux (ou une photo) pour connaître toutes les affectations des touches.
 testé uniquement avec la HP48 pour des roms versions A, D, J, M, N et L.
 les bugs du Saturn ne sont pas émulés.
 L’extinction de l’écran n’est pas gérée (si on éteint la machine, l’affichage est remplis de parasites).
 certaines fonctions ne marchent pas pour une raison inconnue : le réglage de la date/heure.
-la fonctionnalité AUTORELASE est incompatible avec certains menus.
+la fonctionnalité AUTORELEASE est incompatible avec certains menus (MATRIX, PLOT...). Elle est activée à la compilation (AUTORELEASE_KEYS dans interface.h) ; pour la désactiver, mettre cette ligne en commentaire et recompiler.
 
 Changelog
 
-Juin 2024 : ajout de déclarations explicites et d’includes pour éviter les warnings à la compilation, augmentation de la zone mémoire de stockage des commentaires, ajout d’une fonction « AUTORELEASE » sur les touches (sauf la touche [ON] et les combinaisons de touches avec [ON]) pour éviter d’avoir à reclicker pour les désactiver (option à la compilation). ATTENTION : cette fonctionnalité empêche certains menus (MATRIX, PLOT...) de fonctionner. Pour l’activer clicker sur la cas à gauche de « Autorelease » en bas de la fenêtre de debug.
+Juin 2024 : ajout de déclarations explicites et d’includes pour éviter les warnings à la compilation, augmentation de la zone mémoire de stockage des commentaires, ajout d’une fonction « AUTORELEASE » sur les touches (sauf la touche [ON] et les combinaisons de touches avec [ON]) pour éviter d’avoir à reclicker pour les désactiver (option à la compilation : AUTORELEASE_KEYS dans interface.h, activée par défaut). ATTENTION : cette fonctionnalité empêche certains menus (MATRIX, PLOT...) de fonctionner.
+
+Décembre 2026 : corrections issues d'une revue du code, options --zoom et --max-zoom, zoom entier pour la calculatrice, texte lissé (Xft), accélération du mode Run, format des fichiers .db indépendant du système, documentation des outils (voir les sections ci-dessus).
 
 TODO
 

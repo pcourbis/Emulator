@@ -45,8 +45,9 @@ Lorsque l'émulateur est lancé, en plus des messages affichés dans la console
 de lancement, deux fenêtres s'affichent :
 
 - une représentation de la HP48 avec son écran et son clavier. Les touches du
-  clavier sont cliquables (1 clic pour enfoncer la touche, attendre le RTI,
-  puis un second clic pour la relâcher) ;
+  clavier sont cliquables : 1 clic pour enfoncer la touche. Elle est relâchée
+  automatiquement au RTI suivant (AUTORELEASE, voir plus bas), sauf la touche
+  [ON] qui se relâche par un second clic ;
 - une fenêtre de supervision.
 
 Cette dernière permet :
@@ -123,7 +124,7 @@ en 0000F a, lui, été utilisé. De plus, 5 quartets ont été lus en 00000.
 |---|---|
 | `make` | construit tous les outils |
 | `make emulator` | construit seulement l'émulateur |
-| `make archive` | crée l'archive des sources dans le répertoire parent, sous le nom `<répertoire>.tgz` (ex. `../Emulator.tgz`). `Book` et `Book_S` y sont vides ; la rom et les fichiers `.db` ne sont pas archivés (base à recréer avec `mkdb`). |
+| `make archive` | crée l'archive des sources dans le répertoire parent, sous le nom `<répertoire>.tgz` (ex. `../Saturn-Debugger.tgz`). `Book` et `Book_S` y sont vides ; la rom et les fichiers `.db` ne sont pas archivés (base à recréer avec `mkdb`). |
 
 Le Makefile ne connaît pas les dépendances vers les fichiers `.h` : après une
 modification d'un en-tête, supprimer les `.o` concernés (ou tous les `.o`)
@@ -424,7 +425,10 @@ ou **[PROTÉGÉ]**, ils ne sont pas corrigés à ce jour.
   l'affichage est rempli de parasites) ;
 - certaines fonctions ne marchent pas pour une raison inconnue : le réglage de
   la date/heure ;
-- la fonctionnalité AUTORELEASE est incompatible avec certains menus.
+- la fonctionnalité AUTORELEASE est incompatible avec certains menus (MATRIX,
+  PLOT...). Elle est activée à la compilation (`AUTORELEASE_KEYS` dans
+  `interface.h`) ; pour la désactiver, mettre cette ligne en commentaire et
+  recompiler.
 
 ### Changelog
 
@@ -437,10 +441,9 @@ documentation des outils (voir les sections ci-dessus).
 warnings à la compilation, augmentation de la zone mémoire de stockage des
 commentaires, ajout d'une fonction « AUTORELEASE » sur les touches (sauf la
 touche [ON] et les combinaisons de touches avec [ON]) pour éviter d'avoir à
-recliquer pour les désactiver (option à la compilation). **Attention :** cette
-fonctionnalité empêche certains menus (MATRIX, PLOT...) de fonctionner. Pour
-l'activer, cliquer sur la case à gauche de « Autorelease » en bas de la
-fenêtre de debug.
+recliquer pour les désactiver (option à la compilation : `AUTORELEASE_KEYS`
+dans `interface.h`, activée par défaut). **Attention :** cette fonctionnalité
+empêche certains menus (MATRIX, PLOT...) de fonctionner.
 
 ### TODO
 
