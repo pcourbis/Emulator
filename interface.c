@@ -340,10 +340,15 @@ struct checkbox CheckBoxes[] =
 #define WMLINEHEIGTH	ZOOM(1)
 #define WMBTNWIDTH		ZOOM(100)	/* 15 characters of 6 points + margin */
 #define WMBTNHEIGTH		TEXTHEIGTH
+#define WMEXHGAP		ZOOM(8)		/* between the button and "Exhausted" */
+#define WMEXHWIDTH		ZOOM(225)	/* 35 characters of 6 points + margin */
 
 	Window WatermarkLine = 0;
 	Window WatermarkButton = 0;
+	Window WatermarkExhausted = 0;	/* "Exhausted" : shown after an overflow */
 static int Watermark = 0;			/* levels used : 0 to 8 */
+static int Exhausted = 0;			/* 1 : the RSTK overflowed since the reset */
+static unsigned long int LastLost = 0;	/* last value lost by an overflow */
 static int WatermarkChanged = 0;	/* move delayed while drawing is deferred */
 
 char desasslinestext[DESASSNLINE][1000];
@@ -596,8 +601,21 @@ void RefreshWatermarkButton()
 				WMBTNHEIGTH, "Reset watermark");
 }
 
+void RefreshWatermarkExhausted()
+{
+	char buffer[64];
+
+	if(WatermarkExhausted == 0 || !Exhausted) return;
+
+	snprintf(buffer, sizeof(buffer), "Exhausted   Last lost value : %05lX",
+				LastLost);
+	XClearWindow(mydisplay, WatermarkExhausted);
+	PlcDrawString(WatermarkExhausted, 0, TextBaseline(WMBTNHEIGTH), buffer);
+}
+
 /* Put the line between the rows of RSTK[Watermark] and RSTK[Watermark-1]
-   (RSTK[7] is at the top) ; under RSTK[0] when nothing has been pushed */
+   (RSTK[7] is at the top) ; under RSTK[0] when nothing has been pushed.
+   "Exhausted" follows the button, shown only after an overflow. */
 static void MoveWatermark()
 {
 	int y;
@@ -610,6 +628,32 @@ static void MoveWatermark()
 	XMoveWindow(mydisplay, WatermarkLine, WMLINEX, y - WMLINEHEIGTH/2);
 	XMoveWindow(mydisplay, WatermarkButton, WMLINEX + WMLINEWIDTH,
 				y - WMBTNHEIGTH/2 - CBORDER);
+	XMoveWindow(mydisplay, WatermarkExhausted,
+				WMLINEX + WMLINEWIDTH + WMBTNWIDTH + 2*CBORDER + WMEXHGAP,
+				y - WMBTNHEIGTH/2);
+
+	if(Exhausted)
+	{
+		XMapWindow(mydisplay, WatermarkExhausted);	/* drawn on Expose */
+		RefreshWatermarkExhausted();
+	}
+	else
+	{
+		XUnmapWindow(mydisplay, WatermarkExhausted);
+	}
+}
+
+/* Called by the emulator : 1 after an overflow of the RSTK (lost : the
+   value that fell off the stack), 0 on reset */
+void SetStackExhausted(int e, unsigned long int lost)
+{
+	e = (e != 0);
+	if(e == Exhausted && (!e || lost == LastLost)) return;
+
+	Exhausted = e;
+	if(e) LastLost = lost;
+	if(DeferDrawing) WatermarkChanged = 1;
+	else MoveWatermark();
 }
 
 /* Called by the emulator when the watermark changes */
@@ -868,6 +912,11 @@ void PlcCreateControlWindow()
 			0, 0, WMBTNWIDTH, WMBTNHEIGTH, CBORDER, black, white);
 	XSelectInput(mydisplay, WatermarkButton, ButtonPressMask | ExposureMask);
 	XMapWindow(mydisplay, WatermarkButton);
+
+	WatermarkExhausted = XCreateSimpleWindow(mydisplay, AllTexts,
+			0, 0, WMEXHWIDTH, WMBTNHEIGTH, 0, black, white);
+	XSelectInput(mydisplay, WatermarkExhausted, ExposureMask);
+	/* mapped by MoveWatermark() after an overflow */
 
 	MoveWatermark();
 
@@ -1661,11 +1710,17 @@ static void HandleWindowEvent(XEvent *ev)
 				RefreshTextText();
 				RefreshCheckBoxes();
 				RefreshWatermarkButton();
+				RefreshWatermarkExhausted();
 			}
 			else
 			if(ev->xexpose.window == WatermarkButton)
 			{
 				RefreshWatermarkButton();
+			}
+			else
+			if(ev->xexpose.window == WatermarkExhausted)
+			{
+				RefreshWatermarkExhausted();
 			}
 			else
 			{

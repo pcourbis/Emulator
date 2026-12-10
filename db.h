@@ -161,6 +161,7 @@ void DisplayIt();
 
 void DB_Unconfigure();
 void DB_UnconfigureAll();
+void DB_ResetConfiguration();	/* "Reset CPU" : modules as at launch */
 
 void DB_Config();
 

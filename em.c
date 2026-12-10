@@ -549,6 +549,7 @@ void ResetStackWatermark()
 {
 	RSTK_Watermark = RstkDepth();
 	SetStackWatermark(RSTK_Watermark);
+	SetStackExhausted(0, 0);	/* "Exhausted" too */
 }
 
 void PushRstk(v)
@@ -562,6 +563,7 @@ unsigned long int v;
 	{
 		StackOverflow = 1;
 		StackOverflowLost = Registres_RSTK[7];
+		SetStackExhausted(1, StackOverflowLost);	/* until "Reset watermark" */
 	}
 
 	for(i=7; i>0; --i)
@@ -6105,6 +6107,20 @@ unsigned long int i;
 
 unsigned long int horl3;
 
+/* Change the cycle counter. The timers and the display refresh compare
+   CYCLES with the cycle of their last tick (horl, horl1, horl3) : these are
+   moved by the same amount, otherwise a smaller value makes CYCLES-horl
+   wrap around (unsigned) and UpdateIO loops almost forever. */
+void SetCycles(unsigned long int v)
+{
+	unsigned long int delta = v - CYCLES;	/* modulo : fine if v < CYCLES */
+
+	horl  += delta;
+	horl1 += delta;
+	horl3 += delta;
+	CYCLES = v;
+}
+
 void UpdateIO()
 {
 	int q;
@@ -6366,7 +6382,7 @@ void EditRegister(int line)
 		case REGISTERS_CYCLES:
 			sprintf(def, "%lu", CYCLES);
 			if(!AskDigits("Cycles : ", answer, def, 20, DEC_DIGITS)) return;
-			CYCLES = strtoul(answer, NULL, 10);
+			SetCycles(strtoul(answer, NULL, 10));
 			sprintf(question, "Cycles = %lu", CYCLES);
 			break;
 
@@ -6495,8 +6511,8 @@ void ClearPendingInterrupts()
 }
 
 /* "Reset CPU" button : every register back to its value at launch, memory
-   modules unconfigured (as the RESET bus command : the hardware reset
-   signal also goes to the memory controllers), and restart at 00000.
+   modules as at launch (all unconfigured but IO at 00100 : the hardware
+   reset signal also goes to the memory controllers), and restart at 00000.
    The breakpoint, the options and the run / step mode are kept. */
 void ResetCPU()
 {
@@ -6522,7 +6538,7 @@ void ResetCPU()
 	Registre_STATUS = 0;
 	Registre_P = 0;
 	Mode = MODE_HEX;
-	CYCLES = 0;
+	SetCycles(0);			/* the timers keep their phase */
 
 	/* interrupts as at launch ; a pending shutdown is ended */
 	Interrupts_OK = 0;
@@ -6533,7 +6549,10 @@ void ResetCPU()
 	ClearPendingInterrupts();
 	WriteTextIntoTextWidgets(STATUS_INTR, "");
 
-	DB_UnconfigureAll();
+	/* memory modules and IO registers as in main() at launch */
+	DB_ResetConfiguration();
+	InitIO();
+	DB_WriteIOR(8, IO_TM2, 0L);
 
 	Registre_PC = 0x00000;
 

@@ -128,4 +128,5 @@ extern int StopOnStackOverflow;
 
 /* RSTK watermark (deepest level used since the last reset) */
 void SetStackWatermark(int levels);	/* interface.c : moves the line */
+void SetStackExhausted(int e, unsigned long int lost); /* "Exhausted" */
 void ResetStackWatermark(void);		/* em.c : "Reset watermark" button */

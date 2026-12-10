@@ -63,8 +63,9 @@ Cette dernière permet :
 - de réinitialiser le processeur (**Reset CPU**) : tous les registres sont
   remis à leur valeur de lancement (A à D, R0 à R4, D0, D1, RSTK et son
   watermark, OUTPUT, INPUT, CARRY, P, HST, STATUS, Cycles, mode hexadécimal,
-  interruptions), les modules mémoire sont déconfigurés (comme par la
-  commande RESET du bus) et l'exécution repart à l'adresse 00000. Le point
+  interruptions), les modules mémoire et les registres d'entrées-sorties
+  sont remis comme au lancement (tous les modules déconfigurés sauf IO en
+  00100) et l'exécution repart à l'adresse 00000. Le point
   d'arrêt, les options et le mode Run / pas à pas sont conservés ;
 - de « réveiller » la HP, c'est-à-dire de la sortir du mode SHUTDOWN
   (**Wakeup**) ;
@@ -351,7 +352,11 @@ l'utilisation maximale de la pile depuis le dernier reset : il est placé
 au-dessus du niveau le plus profond atteint (sous `RSTK[0]` si rien n'a été
 poussé, au-dessus de `RSTK[7]` si la pile a été pleine). Le bouton
 **Reset watermark**, au bout du trait, le ramène au niveau actuellement
-utilisé.
+utilisé. Si la pile a débordé (un push a perdu une valeur poussée, que la
+case « Stop on stack overflow » soit cochée ou non), l'indication
+**Exhausted** apparaît à droite du bouton, suivie de `Last lost value :`
+et de la dernière valeur perdue, jusqu'au prochain Reset watermark
+(ou Reset CPU).
 
 **Modification des registres :** un clic sur la case à gauche d'un registre
 ouvre une petite fenêtre au-dessus du désassemblage (de même pour le bouton
@@ -363,7 +368,7 @@ Break : « Set breakpoint »).
 | A, B, C, D, R0 à R4 | 16 chiffres hexadécimaux (cadrés à droite si moins) |
 | OUTPUT / INPUT / P | 3 / 4 / 1 chiffres hexadécimaux |
 | CARRY, HST (MP SR SB XM), STATUS (bits 15 à 0) | binaire |
-| Cycles | décimal |
+| Cycles | décimal (les timers gardent leur rythme) |
 | Mode | boutons Hexadecimal / Decimal / Cancel |
 | Interrupts | boutons Enabled / Disabled / Cancel |
 
@@ -521,8 +526,11 @@ documentation des outils (voir les sections ci-dessus), case à cocher
 « Autorelease keys » dans la fenêtre de supervision, fenêtre de saisie
 (OK / CANCEL, curseur, flèches, contrôle des chiffres), modification de tous
 les registres, correction du tracé de courbes (mode décimal), case à cocher
-« Stop on stack overflow », valeurs poussées (`*`) et watermark de la RSTK, bouton « Reset CPU »,
-boutons sur deux lignes, fenêtre de contrôle réactive pendant un SHUTDOWN.
+« Stop on stack overflow », valeurs poussées (`*`), watermark de la RSTK avec
+indication « Exhausted » et dernière valeur perdue, bouton « Reset CPU »,
+boutons sur deux lignes, fenêtre de contrôle réactive pendant un SHUTDOWN,
+correction du blocage quand le compteur de cycles diminue (Reset CPU ou
+modification de Cycles).
 
 **Juin 2024 :** ajout de déclarations explicites et d'includes pour éviter les
 warnings à la compilation, augmentation de la zone mémoire de stockage des

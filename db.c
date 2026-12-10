@@ -104,6 +104,8 @@ int j;
 #endif
 }
 
+static void ConfigureIOAtLaunch();
+
 void DB_OpenFiles()
 {
 	openit(DB_ROM, ROM_MOD);
@@ -128,10 +130,24 @@ void DB_OpenFiles()
 	fread(CommentsInMem, 1, CommentEnd, comments);
 #endif
 
+	ConfigureIOAtLaunch();
+}
+
+/* The IO module is configured at 00100 when the emulator starts */
+static void ConfigureIOAtLaunch()
+{
 	module[IO_MOD].infos.real_size = IOSIZE;
 	module[IO_MOD].infos.configured = CONFIGURED;
 	module[IO_MOD].infos.address = 0x00100;
 	module[IO_MOD].infos.size = IOSIZE;
+}
+
+/* "Reset CPU" : the memory modules as when the emulator starts (the ROM
+   boot code expects the IO module at 00100) */
+void DB_ResetConfiguration()
+{
+	DB_UnconfigureAll();
+	ConfigureIOAtLaunch();
 }
 
 void WriteInfos()
