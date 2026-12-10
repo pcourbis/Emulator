@@ -97,9 +97,15 @@ extern int ZoomAuto;	/* --max-zoom auto : zoom computed in CreateWindows */
 #define BUTTON_UPDATE   3
 #define BUTTON_QUIT     4
 #define BUTTON_WAKEUP	5
+#define BUTTON_RESET	6
 #ifdef WORK_IN_MEMORY
-#define BUTTON_DUMP     6
+#define BUTTON_DUMP     7
 #endif
+
+void ResetCPU(void);			/* em.c : "Reset CPU" button */
+
+void InvalidateLcdCache(void);	/* interface.c : LCD fully drawn again */
+int WaitXEvent(int ms);			/* interface.c : 1 if an X event is pending */
 
 #define INTERRUPTION_TIMER1		0x1
 #define INTERRUPTION_TIMER2		0x2
@@ -115,3 +121,11 @@ extern int ZoomAuto;	/* --max-zoom auto : zoom computed in CreateWindows */
 #ifdef AUTORELEASE_KEYS
 extern int Autorelease;		/* 1 : check box ticked (default) */
 #endif
+
+/* "Stop on stack overflow" check box : the execution is halted when a push
+   onto the RSTK loses a value pushed before (unticked by default) */
+extern int StopOnStackOverflow;
+
+/* RSTK watermark (deepest level used since the last reset) */
+void SetStackWatermark(int levels);	/* interface.c : moves the line */
+void ResetStackWatermark(void);		/* em.c : "Reset watermark" button */

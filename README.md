@@ -60,17 +60,32 @@ Cette dernière permet :
   l'enlever) ;
 - de forcer la mise à jour de l'écran (**Update DSP**) ;
 - de quitter l'émulateur (**Quit**) ;
+- de réinitialiser le processeur (**Reset CPU**) : tous les registres sont
+  remis à leur valeur de lancement (A à D, R0 à R4, D0, D1, RSTK et son
+  watermark, OUTPUT, INPUT, CARRY, P, HST, STATUS, Cycles, mode hexadécimal,
+  interruptions), les modules mémoire sont déconfigurés (comme par la
+  commande RESET du bus) et l'exécution repart à l'adresse 00000. Le point
+  d'arrêt, les options et le mode Run / pas à pas sont conservés ;
 - de « réveiller » la HP, c'est-à-dire de la sortir du mode SHUTDOWN
   (**Wakeup**) ;
-- de dumper les informations calculées (**Dump**). Ceci est fait
+- de dumper les informations calculées (**Dump Data**). Ceci est fait
   automatiquement lorsqu'on quitte l'émulateur ;
 - d'activer ou non le relâchement automatique des touches (case
-  **Autorelease keys**, en bas de la fenêtre).
+  **Autorelease keys**, en bas de la fenêtre) ;
+- de stopper l'exécution en cas de débordement de la pile des retours (case
+  **Stop on stack overflow**, en bas de la fenêtre, décochée par défaut).
 
-Au-dessus de la rangée de boutons est affiché le code désassemblé en cours
+Les boutons sont disposés sur deux lignes :
+
+| | | | |
+|---|---|---|---|
+| Run | Step / Stop | Break | Reset CPU |
+| Wakeup | Update DSP | Dump Data | Quit |
+
+Au-dessus des boutons est affiché le code désassemblé en cours
 d'exécution (adresse, instruction).
 
-Sous la rangée de boutons sont affichés une décompilation du sysRPL en cours
+Sous les boutons sont affichés une décompilation du sysRPL en cours
 d'exécution (symbole s'il est connu et séquence hexadécimale), puis la valeur
 des différents registres (PC, D0, D1...). Pour D0 et D1, la zone mémoire
 pointée est elle aussi affichée.
@@ -206,11 +221,11 @@ plus un `Comments.db` vide.
 **`emulator`** — Émulateur et désassembleur interactif (voir
 [Utilisation de l'émulateur](#utilisation-de-lémulateur)). Les modifications
 de la base sont écrites à la sortie (bouton Quit) ou à la demande (bouton
-Dump).
+Dump Data).
 
 **`odemulator`** — Même chose, mais en travaillant directement sur les
 fichiers au lieu de les charger en mémoire : beaucoup plus lent, utile si la
-mémoire manque. Pas de bouton Dump (les écritures sont immédiates).
+mémoire manque. Pas de bouton Dump Data (les écritures sont immédiates).
 
 **`ExtractObjects`** — Parcourt la ROM et écrit dans le fichier `Objects`
 l'adresse de chaque quartet marqué comme objet RPL dans la base (marquage fait
@@ -312,6 +327,31 @@ qu'environ toutes les 40 ms (`REFRESH_PERIOD_MS` dans `em.c`). Chaque
 instruction est quand même exécutée, commentée et enregistrée dans la base.
 Tout est redessiné à l'arrêt (Stop, breakpoint) et pendant une saisie. En pas
 à pas, chaque instruction est affichée.
+
+**SHUTDOWN :** pendant un SHUTDOWN (HP éteinte ou en attente d'une touche),
+le processeur est arrêté mais les timers et l'écran continuent au rythme réel
+(processeur à 8192 × `TIMER2_TICK` Hz, soit environ 1,75 MHz) : l'horloge de
+la HP reste à l'heure, l'émulateur ne consomme presque pas de processeur et
+la fenêtre de contrôle reste réactive (textes redessinés toutes les 40 ms).
+Seuls les pixels de l'écran LCD qui changent sont envoyés au serveur X.
+
+**Stop on stack overflow :** la pile des retours (RSTK) a 8 niveaux ; un push
+(GOSUB, GOSUBL, GOSBVL, RSTK=C, interruption) sur une pile pleine fait
+disparaître le niveau le plus profond. Chaque niveau mémorise s'il contient
+une valeur poussée (un pop fait entrer un 0 non poussé par le bas, une valeur
+saisie à la main compte comme poussée). Si la case est cochée et qu'un push
+perd ainsi une valeur poussée, l'exécution s'arrête après l'instruction
+fautive (comme sur un point d'arrêt) et le message
+`Stack overflow at <adresse> : RSTK value <valeur> lost` est affiché dans la
+zone de désassemblage et sur la sortie d'erreur.
+
+**Affichage de la RSTK :** une `*` devant `RSTK[n]` indique que le niveau
+contient une valeur poussée. Un trait horizontal (watermark) marque
+l'utilisation maximale de la pile depuis le dernier reset : il est placé
+au-dessus du niveau le plus profond atteint (sous `RSTK[0]` si rien n'a été
+poussé, au-dessus de `RSTK[7]` si la pile a été pleine). Le bouton
+**Reset watermark**, au bout du trait, le ramène au niveau actuellement
+utilisé.
 
 **Modification des registres :** un clic sur la case à gauche d'un registre
 ouvre une petite fenêtre au-dessus du désassemblage (de même pour le bouton
@@ -480,7 +520,9 @@ accélération du mode Run, format des fichiers `.db` indépendant du système,
 documentation des outils (voir les sections ci-dessus), case à cocher
 « Autorelease keys » dans la fenêtre de supervision, fenêtre de saisie
 (OK / CANCEL, curseur, flèches, contrôle des chiffres), modification de tous
-les registres, correction du tracé de courbes (mode décimal).
+les registres, correction du tracé de courbes (mode décimal), case à cocher
+« Stop on stack overflow », valeurs poussées (`*`) et watermark de la RSTK, bouton « Reset CPU »,
+boutons sur deux lignes, fenêtre de contrôle réactive pendant un SHUTDOWN.
 
 **Juin 2024 :** ajout de déclarations explicites et d'includes pour éviter les
 warnings à la compilation, augmentation de la zone mémoire de stockage des

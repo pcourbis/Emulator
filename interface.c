@@ -255,15 +255,20 @@ Window w;
 #define COMMANDSSTART	(DESASSVMARGIN*2+DESASSHEIGTH)
 #define COMMANDHEIGTH	ZOOM(20)
 #define COMMANDHMRG		ZOOM(20)
+#define COMMANDVMRG		ZOOM(6)
 #ifdef WORK_IN_MEMORY
-#define COMMANDN		7
+#define COMMANDN		8
 #else
-#define COMMANDN		6
+#define COMMANDN		7
 #endif
-#define COMMANDBTN		((DESASSWIDTH-(COMMANDN-1)*COMMANDHMRG)/COMMANDN)
+/* buttons in COMMANDROWS rows of COMMANDCOLS (see ButtonPos) */
+#define COMMANDROWS		2
+#define COMMANDCOLS		4
+#define COMMANDBTN		((DESASSWIDTH-(COMMANDCOLS-1)*COMMANDHMRG)/COMMANDCOLS)
+#define COMMANDSHEIGTH	(COMMANDROWS*COMMANDHEIGTH + (COMMANDROWS-1)*COMMANDVMRG)
 
 
-#define TEXTSTART		(COMMANDSSTART+COMMANDHEIGTH+DESASSVMARGIN)
+#define TEXTSTART		(COMMANDSSTART+COMMANDSHEIGTH+DESASSVMARGIN)
 
 #define BOXWIDTH		ZOOM(6)
 #define BOXHEIGTH		ZOOM(6)
@@ -281,16 +286,15 @@ Window w;
 #define BOTTOMMRG		ZOOM(20)
 
 /* Options line (check boxes) under the texts */
-#ifdef AUTORELEASE_KEYS
 #define OPTIONSVMRG		ZOOM(10)
 #define OPTIONSSTART	(TEXTSTART + ALLTEXTHEIGTH + OPTIONSVMRG)
 #define OPTIONSHEIGTH	(OPTIONSVMRG + TEXTHEIGTH)
 #define CHECKSIZE		ZOOM(8)
 #define CHECKMRG		ZOOM(2)		/* gap between the frame and the tick */
-#define CHECKLABELWIDTH	ZOOM(110)	/* 16 characters of 6 points + margin */
-#else
-#define OPTIONSHEIGTH	0
-#endif
+#define CHECKLABELWIDTH	ZOOM(145)	/* 22 characters of 6 points + margin */
+#define CHECKHMRG		ZOOM(20)	/* gap between two check boxes */
+#define CHECKSTEP		(CHECKSIZE + 2*CBORDER + BOXHMRG + CHECKLABELWIDTH \
+						 + CHECKHMRG)
 
 #define CONTROLHEIGTH	(TEXTSTART + ALLTEXTHEIGTH + OPTIONSHEIGTH + BOTTOMMRG)
 
@@ -303,11 +307,44 @@ Window Control;
 		Window Boxes[TEXTNLINES];
 		Window TextLines[TEXTNLINES];
 #ifdef AUTORELEASE_KEYS
-	Window AutoreleaseBox = 0;
-	Window AutoreleaseLabel = 0;
-
 int Autorelease = 1;
 #endif
+int StopOnStackOverflow = 0;
+
+/* Check boxes of the options line, from left to right */
+struct checkbox
+{
+	int *value;
+	char *label;
+	char *on, *off;		/* messages when ticked / unticked */
+	Window box, text;	/* the label is clickable too */
+};
+
+struct checkbox CheckBoxes[] =
+{
+#ifdef AUTORELEASE_KEYS
+	{ &Autorelease, "Autorelease keys",
+		"\n--> Autorelease on\n", "\n--> Autorelease off\n", 0, 0 },
+#endif
+	{ &StopOnStackOverflow, "Stop on stack overflow",
+		"\n--> Stop on stack overflow on\n",
+		"\n--> Stop on stack overflow off\n", 0, 0 },
+};
+
+#define NCHECKBOXES	((int)(sizeof(CheckBoxes)/sizeof(CheckBoxes[0])))
+
+/* Watermark of the RSTK : horizontal line above the deepest level used
+   since the last reset, with the "Reset watermark" button at its end */
+#define WMLINEX			(BOXWIDTH+BOXHMRG)	/* as the texts with a box */
+#define WMLINEWIDTH		ZOOM(110)	/* "*RSTK[7]=00000" + margin */
+#define WMLINEHEIGTH	ZOOM(1)
+#define WMBTNWIDTH		ZOOM(100)	/* 15 characters of 6 points + margin */
+#define WMBTNHEIGTH		TEXTHEIGTH
+
+	Window WatermarkLine = 0;
+	Window WatermarkButton = 0;
+static int Watermark = 0;			/* levels used : 0 to 8 */
+static int WatermarkChanged = 0;	/* move delayed while drawing is deferred */
 
 char desasslinestext[DESASSNLINE][1000];
 unsigned char DrawBoxes[TEXTNLINES];
@@ -316,9 +353,26 @@ char textlinestext[TEXTNLINES][1000];
 char ButtonTxt[10][100];
 char *OriginalButtonText[COMMANDN] =
 {
-	"Step", "Run", "Break", "Update DSP", "Quit", "Wakeup",
+	"Step", "Run", "Break", "Update DSP", "Quit", "Wakeup", "Reset CPU",
 #ifdef WORK_IN_MEMORY
-	"Dump"
+	"Dump Data"
+#endif
+};
+
+/* Place of each button (row, column) :
+	Run    | Step/Stop  | Break     | Reset CPU
+	Wakeup | Update DSP | Dump Data | Quit       */
+struct { int row, col; } ButtonPos[COMMANDN] =
+{
+	{ 0, 1 },	/* BUTTON_STEP   */
+	{ 0, 0 },	/* BUTTON_RUN    */
+	{ 0, 2 },	/* BUTTON_BREAK  */
+	{ 1, 1 },	/* BUTTON_UPDATE */
+	{ 1, 3 },	/* BUTTON_QUIT   */
+	{ 1, 0 },	/* BUTTON_WAKEUP */
+	{ 0, 3 },	/* BUTTON_RESET  */
+#ifdef WORK_IN_MEMORY
+	{ 1, 2 },	/* BUTTON_DUMP   */
 #endif
 };
 
@@ -364,6 +418,7 @@ static void PlcDrawString(Window win, int x, int y, char *txt)
    memory, and drawn by FlushDeferredDrawing(). Drawing every instruction
    was the main cost of a run. */
 int DeferDrawing = 0;
+static void MoveWatermark();
 static int DesassChanged = 0;
 static unsigned char TextChanged[TEXTNLINES];
 
@@ -419,6 +474,7 @@ void FlushDeferredDrawing()
 	int i, saved = DeferDrawing;
 
 	DeferDrawing = 0;
+	if(WatermarkChanged) MoveWatermark();
 	if(DesassChanged) WriteDesassText();
 	for(i=0; i<TEXTNLINES; ++i)
 	{
@@ -478,38 +534,104 @@ int i;
 				COMMANDHEIGTH,ButtonTxt[i]);
 }
 
-#ifdef AUTORELEASE_KEYS
 void PushTextIntoLineTextBuffer();
 
 /* Check box : empty frame, filled square inside when ticked */
-void RefreshAutorelease()
+void RefreshCheckBox(int i)
 {
-	if(AutoreleaseBox == 0) return;
+	struct checkbox *c = &CheckBoxes[i];
 
-	XClearWindow(mydisplay, AutoreleaseBox);
-	if(Autorelease)
+	if(c->box == 0) return;
+
+	XClearWindow(mydisplay, c->box);
+	if(*c->value)
 	{
 		XSetFunction(mydisplay, mygc, GXset);
-		XFillRectangle(mydisplay, AutoreleaseBox, mygc, CHECKMRG, CHECKMRG,
+		XFillRectangle(mydisplay, c->box, mygc, CHECKMRG, CHECKMRG,
 						CHECKSIZE-2*CHECKMRG, CHECKSIZE-2*CHECKMRG);
 	}
 
-	XClearWindow(mydisplay, AutoreleaseLabel);
-	PlcDrawString(AutoreleaseLabel, 0, TextBaseline(TEXTHEIGTH), "Autorelease keys");
+	XClearWindow(mydisplay, c->text);
+	PlcDrawString(c->text, 0, TextBaseline(TEXTHEIGTH), c->label);
 }
 
-static int TreatAutorelease(Window w)
+void RefreshCheckBoxes()
 {
-	if(AutoreleaseBox == 0 || (w != AutoreleaseBox && w != AutoreleaseLabel))
-		return 0;
+	int i;
 
-	Autorelease = !Autorelease;
-	RefreshAutorelease();
-	PushTextIntoLineTextBuffer(Autorelease ? "\n--> Autorelease on\n"
-										   : "\n--> Autorelease off\n");
+	for(i=0; i<NCHECKBOXES; ++i) RefreshCheckBox(i);
+}
+
+/* 1 if w is the frame or the label of the check box i */
+static int IsCheckBox(int i, Window w)
+{
+	return CheckBoxes[i].box != 0 &&
+		   (w == CheckBoxes[i].box || w == CheckBoxes[i].text);
+}
+
+static int TreatCheckBoxes(Window w)
+{
+	int i;
+
+	for(i=0; i<NCHECKBOXES; ++i)
+	{
+		if(!IsCheckBox(i, w)) continue;
+
+		*CheckBoxes[i].value = !*CheckBoxes[i].value;
+		RefreshCheckBox(i);
+		PushTextIntoLineTextBuffer(*CheckBoxes[i].value ? CheckBoxes[i].on
+														: CheckBoxes[i].off);
+		return 1;
+	}
+	return 0;
+}
+
+void RefreshWatermarkButton()
+{
+	if(WatermarkButton == 0) return;
+
+	XClearWindow(mydisplay, WatermarkButton);
+	XSetFunction(mydisplay, mygc, GXset);
+	PlcDrawCenteredString(mydisplay, WatermarkButton, mygc, WMBTNWIDTH,
+				WMBTNHEIGTH, "Reset watermark");
+}
+
+/* Put the line between the rows of RSTK[Watermark] and RSTK[Watermark-1]
+   (RSTK[7] is at the top) ; under RSTK[0] when nothing has been pushed */
+static void MoveWatermark()
+{
+	int y;
+
+	WatermarkChanged = 0;
+	if(WatermarkLine == 0) return;
+
+	y = (REGISTERS_RSTK7 + 8 - Watermark) * TEXTHEIGTH;
+
+	XMoveWindow(mydisplay, WatermarkLine, WMLINEX, y - WMLINEHEIGTH/2);
+	XMoveWindow(mydisplay, WatermarkButton, WMLINEX + WMLINEWIDTH,
+				y - WMBTNHEIGTH/2 - CBORDER);
+}
+
+/* Called by the emulator when the watermark changes */
+void SetStackWatermark(int levels)
+{
+	if(levels < 0) levels = 0;
+	if(levels > 8) levels = 8;
+	if(levels == Watermark) return;
+
+	Watermark = levels;
+	if(DeferDrawing) WatermarkChanged = 1;
+	else MoveWatermark();
+}
+
+static int TreatWatermark(Window w)
+{
+	if(WatermarkButton == 0 || w != WatermarkButton) return 0;
+
+	ResetStackWatermark();		/* em.c : calls SetStackWatermark() */
+	PushTextIntoLineTextBuffer("\n--> Watermark reset\n");
 	return 1;
 }
-#endif
 
 void RefreshButtons()
 {
@@ -682,9 +804,10 @@ void PlcCreateControlWindow()
 
 	for(i=0;i<COMMANDN;++i)
 	{
-		Buttons[i] = XCreateSimpleWindow(mydisplay, Control, 
-						DESASSHMRG+i*(COMMANDBTN+COMMANDHMRG), COMMANDSSTART,
-						COMMANDBTN, COMMANDHEIGTH, CBORDER, black, white);
+		Buttons[i] = XCreateSimpleWindow(mydisplay, Control,
+				DESASSHMRG + ButtonPos[i].col*(COMMANDBTN+COMMANDHMRG),
+				COMMANDSSTART + ButtonPos[i].row*(COMMANDHEIGTH+COMMANDVMRG),
+				COMMANDBTN, COMMANDHEIGTH, CBORDER, black, white);
 
 		XMapWindow(mydisplay, Buttons[i]);
 		XMapWindow(mydisplay, Buttons[i]);
@@ -735,20 +858,37 @@ void PlcCreateControlWindow()
 		strcpy(textlinestext[i], "");
 	}
 
-#ifdef AUTORELEASE_KEYS
-	/* the label is clickable too */
-	AutoreleaseBox = XCreateSimpleWindow(mydisplay, Control,
-			DESASSHMRG, OPTIONSSTART + (TEXTHEIGTH-CHECKSIZE)/2,
-			CHECKSIZE, CHECKSIZE, CBORDER, black, white);
-	XSelectInput(mydisplay, AutoreleaseBox, ButtonPressMask | ExposureMask);
-	XMapWindow(mydisplay, AutoreleaseBox);
+	/* RSTK watermark : created after the text lines so that it is above
+	   them ; the line is a thin black window */
+	WatermarkLine = XCreateSimpleWindow(mydisplay, AllTexts,
+			0, 0, WMLINEWIDTH, WMLINEHEIGTH, 0, black, black);
+	XMapWindow(mydisplay, WatermarkLine);
 
-	AutoreleaseLabel = XCreateSimpleWindow(mydisplay, Control,
-			DESASSHMRG + CHECKSIZE + 2*CBORDER + BOXHMRG, OPTIONSSTART,
-			CHECKLABELWIDTH, TEXTHEIGTH, 0, black, white);
-	XSelectInput(mydisplay, AutoreleaseLabel, ButtonPressMask | ExposureMask);
-	XMapWindow(mydisplay, AutoreleaseLabel);
-#endif
+	WatermarkButton = XCreateSimpleWindow(mydisplay, AllTexts,
+			0, 0, WMBTNWIDTH, WMBTNHEIGTH, CBORDER, black, white);
+	XSelectInput(mydisplay, WatermarkButton, ButtonPressMask | ExposureMask);
+	XMapWindow(mydisplay, WatermarkButton);
+
+	MoveWatermark();
+
+	/* check boxes ; the label is clickable too */
+	for(i=0; i<NCHECKBOXES; ++i)
+	{
+		CheckBoxes[i].box = XCreateSimpleWindow(mydisplay, Control,
+				DESASSHMRG + i*CHECKSTEP,
+				OPTIONSSTART + (TEXTHEIGTH-CHECKSIZE)/2,
+				CHECKSIZE, CHECKSIZE, CBORDER, black, white);
+		XSelectInput(mydisplay, CheckBoxes[i].box,
+						ButtonPressMask | ExposureMask);
+		XMapWindow(mydisplay, CheckBoxes[i].box);
+
+		CheckBoxes[i].text = XCreateSimpleWindow(mydisplay, Control,
+				DESASSHMRG + i*CHECKSTEP + CHECKSIZE + 2*CBORDER + BOXHMRG,
+				OPTIONSSTART, CHECKLABELWIDTH, TEXTHEIGTH, 0, black, white);
+		XSelectInput(mydisplay, CheckBoxes[i].text,
+						ButtonPressMask | ExposureMask);
+		XMapWindow(mydisplay, CheckBoxes[i].text);
+	}
 
 	XSelectInput(mydisplay, Control, KeyPressMask | ExposureMask |
 									 StructureNotifyMask);
@@ -1454,15 +1594,48 @@ Window btn;
 		Interrupt_Wakeup |= 1;
 		return;
 	}
+
+	if(btn == Buttons[BUTTON_RESET])
+	{
+		ResetCPU();
+		return;
+	}
 }
 
 extern int oldannstate;
 
+/* What is drawn on the LCD window : only the pixels that change are sent
+   to the X server. The display controller refreshes one line every
+   DISPLAY_TICK, i.e. the whole screen many times per second, and drawing
+   every pixel again (or clearing the screen while it is off) flooded the
+   server : the control window then did not respond, mainly in SHUTDOWN. */
+#define LCDW	131
+#define LCDH	64
+static signed char LcdPixel[LCDH][LCDW];	/* -1 : unknown */
+static int LcdCleared = 0;					/* 1 : known to be all clear */
+static int LcdCacheValid = 0;
+
+/* The window content is lost or unknown : draw everything again */
+void InvalidateLcdCache()
+{
+	memset(LcdPixel, -1, sizeof(LcdPixel));
+	LcdCleared = 0;
+	LcdCacheValid = 1;
+}
+
+/* Called at every display tick while the display is off : only cleared
+   once (see PlcDrawPoint) */
 void ClearGraphicScreen()
 {
+	if(LcdCacheValid && LcdCleared) return;
+
 	XSetFunction(mydisplay, mygc, GXclear);
 	XFillRectangle(mydisplay, GraphicScreen, mygc,
 						0, 0, SCREENWIDTH, SCREENHEIGTH);
+
+	memset(LcdPixel, 0, sizeof(LcdPixel));
+	LcdCleared = 1;
+	LcdCacheValid = 1;
 }
 
 /* Events that only keep the windows up to date (redraw, iconification) :
@@ -1486,18 +1659,23 @@ static void HandleWindowEvent(XEvent *ev)
 				RefreshButtons();
 				WriteDesassText();
 				RefreshTextText();
-#ifdef AUTORELEASE_KEYS
-				RefreshAutorelease();
-#endif
+				RefreshCheckBoxes();
+				RefreshWatermarkButton();
 			}
-#ifdef AUTORELEASE_KEYS
 			else
-			if(ev->xexpose.window == AutoreleaseBox ||
-			   ev->xexpose.window == AutoreleaseLabel)
+			if(ev->xexpose.window == WatermarkButton)
 			{
-				RefreshAutorelease();
+				RefreshWatermarkButton();
 			}
-#endif
+			else
+			{
+				int i;
+
+				for(i=0; i<NCHECKBOXES; ++i)
+				{
+					if(IsCheckBox(i, ev->xexpose.window)) RefreshCheckBox(i);
+				}
+			}
 			break;
 
 		case UnmapNotify:
@@ -1668,7 +1846,7 @@ static void DrawDialog(char *question, char *buf, int pos, int sel, int cursoron
 }
 
 /* Wait for an X event at most ms milliseconds : 1 if one is pending */
-static int WaitXEvent(int ms)
+int WaitXEvent(int ms)
 {
 	fd_set fds;
 	struct timeval tv;
@@ -2011,9 +2189,8 @@ int ProcessXEventsIfNecessary()
 				TreatKey(myevent.xbutton.window);
 				if(ControlIconified == 0) TreatBox(myevent.xbutton.window);
 				if(ControlIconified == 0) TreatButton(myevent.xbutton.window);
-#ifdef AUTORELEASE_KEYS
-				if(ControlIconified == 0) TreatAutorelease(myevent.xbutton.window);
-#endif
+				if(ControlIconified == 0) TreatCheckBoxes(myevent.xbutton.window);
+				if(ControlIconified == 0) TreatWatermark(myevent.xbutton.window);
 				break;
 
 			case KeyPress:
@@ -2046,9 +2223,20 @@ void CloseWindows()
 }
 				
 
+/* One LCD pixel, sent only if it changed (see ClearGraphicScreen) */
 void PlcDrawPoint(x, y, p)
 int x, y, p;
 {
+	p = (p != 0);
+
+	if(!LcdCacheValid) InvalidateLcdCache();
+	if(x >= 0 && x < LCDW && y >= 0 && y < LCDH)
+	{
+		if(LcdPixel[y][x] == p) return;
+		LcdPixel[y][x] = p;
+	}
+	if(p) LcdCleared = 0;
+
 	if(p)
 	{
 		XSetFunction(mydisplay, mygc, GXset);

@@ -106,6 +106,10 @@ unsigned char Registre_CARRY, Registre_HST;
 unsigned int Registre_STATUS;
 
 unsigned long int Registres_RSTK[8];
+unsigned char RSTK_Used[8];		/* 1 : the level holds a pushed value */
+int StackOverflow = 0;			/* set by PushRstk when a value is lost */
+unsigned long int StackOverflowLost;	/* the value lost */
+int RSTK_Watermark = 0;			/* most levels used since the last reset */
 
 unsigned long int CYCLES;
 
@@ -518,14 +522,58 @@ unsigned long int arg;
 	CommentIt(buffer);
 }
 
+/* Levels used : 1 + the deepest level holding a pushed value
+   (0 if none ; a value set by hand may leave holes above it) */
+int RstkDepth()
+{
+	int i;
+
+	for(i=7; i>=0; --i) if(RSTK_Used[i]) return i+1;
+	return 0;
+}
+
+/* The watermark only goes up, until the "Reset watermark" button */
+void UpdateRstkWatermark()
+{
+	int d = RstkDepth();
+
+	if(d > RSTK_Watermark)
+	{
+		RSTK_Watermark = d;
+		SetStackWatermark(d);
+	}
+}
+
+/* "Reset watermark" button : back to what is used now */
+void ResetStackWatermark()
+{
+	RSTK_Watermark = RstkDepth();
+	SetStackWatermark(RSTK_Watermark);
+}
+
 void PushRstk(v)
 unsigned long int v;
 {
 	int i;
 
-	for(i=7; i>0; --i) Registres_RSTK[i] = Registres_RSTK[i-1];
+	/* the deepest level falls off the stack : it is an overflow only if
+	   it held a value pushed before (not the 0 put in by a pop) */
+	if(RSTK_Used[7])
+	{
+		StackOverflow = 1;
+		StackOverflowLost = Registres_RSTK[7];
+	}
+
+	for(i=7; i>0; --i)
+	{
+		Registres_RSTK[i] = Registres_RSTK[i-1];
+		RSTK_Used[i] = RSTK_Used[i-1];
+	}
 
 	Registres_RSTK[0] = v;
+	RSTK_Used[0] = 1;
+
+	UpdateRstkWatermark();
 }
 
 unsigned long int PopRstk()
@@ -535,9 +583,14 @@ unsigned long int PopRstk()
 
 	v = Registres_RSTK[0];
 
-	for(i=1; i<8; ++i) Registres_RSTK[i-1] = Registres_RSTK[i];
+	for(i=1; i<8; ++i)
+	{
+		Registres_RSTK[i-1] = Registres_RSTK[i];
+		RSTK_Used[i-1] = RSTK_Used[i];
+	}
 
 	Registres_RSTK[7] = 0;
+	RSTK_Used[7] = 0;
 
 	return v;
 }
@@ -5713,7 +5766,10 @@ void DisplayState()
 
 	for(i=0;i<8;++i)
 	{
-		sprintf(buffer, "RSTK[%d]=%05lX", i, Registres_RSTK[i]); WriteTextIntoTextWidgets(REGISTERS_RSTK7+7-i, buffer);
+		/* '*' : value pushed (not the 0 put in by a pop) */
+		sprintf(buffer, "%cRSTK[%d]=%05lX", RSTK_Used[i] ? '*' : ' ',
+				i, Registres_RSTK[i]);
+		WriteTextIntoTextWidgets(REGISTERS_RSTK7+7-i, buffer);
 	}
 
 	sprintf(buffer, "OUTPUT=%03lX", Registre_OUT); WriteTextIntoTextWidgets(REGISTERS_OUTPUT, buffer);
@@ -5870,9 +5926,12 @@ void DisplayScreen()
 {
 	int state;
 
+	/* full redraw (Expose, Update DSP) : the window content is unknown */
+	InvalidateLcdCache();
+
 	state =  (DB_ReadIOW(1, IO_SOO) & 0x8 ) != 0;
 
-	if(state == 0 ) 
+	if(state == 0 )
 	{
 		ClearGraphicScreen();
 		return;
@@ -6339,6 +6398,8 @@ void EditRegister(int line)
 			v = Registres_RSTK[i];
 			if(!AskHex(question, &v, 5)) return;
 			Registres_RSTK[i] = v;
+			RSTK_Used[i] = 1;	/* a value put there by hand counts */
+			UpdateRstkWatermark();
 			sprintf(question, "RSTK[%d] = %05lX", i, v);
 			break;
 
@@ -6433,6 +6494,53 @@ void ClearPendingInterrupts()
 	Interrupt_Pending = 0;
 }
 
+/* "Reset CPU" button : every register back to its value at launch, memory
+   modules unconfigured (as the RESET bus command : the hardware reset
+   signal also goes to the memory controllers), and restart at 00000.
+   The breakpoint, the options and the run / step mode are kept. */
+void ResetCPU()
+{
+	struct Register zero;
+	int i;
+
+	memset(&zero, 0, sizeof(zero));
+	Registre_A = Registre_B = Registre_C = Registre_D = zero;
+	for(i=0; i<5; ++i) Registres_R[i] = zero;
+
+	Registres_D[0] = Registres_D[1] = 0;
+	for(i=0; i<8; ++i)
+	{
+		Registres_RSTK[i] = 0;
+		RSTK_Used[i] = 0;
+	}
+	StackOverflow = 0;
+	ResetStackWatermark();		/* nothing pushed : back to 0 */
+
+	Registre_OUT = Registre_IN = 0;
+	Registre_CARRY = 0;
+	Registre_HST = 0;
+	Registre_STATUS = 0;
+	Registre_P = 0;
+	Mode = MODE_HEX;
+	CYCLES = 0;
+
+	/* interrupts as at launch ; a pending shutdown is ended */
+	Interrupts_OK = 0;
+	Processing_Interrupt = 0;
+	Interrupt_When_Rti = 0;
+	Interrupt_Requested = 0;
+	Interrupt_Wakeup = 0;
+	ClearPendingInterrupts();
+	WriteTextIntoTextWidgets(STATUS_INTR, "");
+
+	DB_UnconfigureAll();
+
+	Registre_PC = 0x00000;
+
+	DisplayState();
+	PushTextIntoLineTextBuffer("\n--> CPU reset : restart at 00000\n");
+}
+
 void Interruptions()
 {
 	int ft1, ft2, srq;
@@ -6505,12 +6613,39 @@ void RefreshButton(int i);
    written into the database at every instruction) */
 #define REFRESH_PERIOD_MS	40
 
+/* Back to step by step mode (breakpoint, stack overflow...) :
+   everything is drawn before waiting */
+static void Halt()
+{
+	WhichMode = 's';
+	DeferDrawing = 0;
+	FlushDeferredDrawing();
+	strcpy(ButtonTxt[BUTTON_STEP], "Step");
+	RefreshButton(BUTTON_STEP);
+	XFlush(mydisplay);
+	fprintf(stderr, "Halted...\n"); fflush(stderr);
+}
+
 static double NowMs()
 {
 	struct timespec ts;
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+/* Speed of the CPU : TIMER2 (8192 Hz) is decremented every TIMER2_TICK */
+#define CYCLES_PER_MS	(TIMER2_TICK * 8.192)
+#define SHUTDOWN_MAX_CATCHUP_MS	1000
+
+/* End of the SHUTDOWN wait loop : draw what was deferred, then back to
+   the drawing mode of the run / step mode */
+static void LeaveShutdown(int *shutdown)
+{
+	*shutdown = 0;
+	DeferDrawing = 0;
+	FlushDeferredDrawing();
+	DeferDrawing = (WhichMode == 'r');
 }
 
 /* Screen types known by --max-zoom (names are case insensitive) */
@@ -6737,6 +6872,9 @@ char **argv;
 	unsigned long int a;
 	double lastrefresh;
 	int sincecheck = 0;
+	int shutdown = 0;				/* in the SHUTDOWN wait loop */
+	double shutms = 0;				/* real time and cycles at its start */
+	unsigned long int shutcycles = 0;
 
 	ParseArguments(argc, argv);
 
@@ -6795,15 +6933,26 @@ char **argv;
 			XFlush(mydisplay);
 		}
 
+		if(StackOverflow)
+		{
+			char msg[120];
+
+			StackOverflow = 0;
+			if(StopOnStackOverflow)
+			{
+				snprintf(msg, sizeof(msg),
+					"\n--> Stack overflow at %05lX : RSTK value %05lX lost\n",
+					a, StackOverflowLost);
+				PushTextIntoLineTextBuffer(msg);
+				fprintf(stderr, "Stack overflow at %05lX : RSTK value %05lX lost\n",
+					a, StackOverflowLost);
+				Halt();
+			}
+		}
+
 		if(breakf && a == breaka)
 		{
-			WhichMode = 's';
-			DeferDrawing = 0;
-			FlushDeferredDrawing();
-			strcpy(ButtonTxt[BUTTON_STEP], "Step");
-			RefreshButton(BUTTON_STEP);
-			XFlush(mydisplay);
-			fprintf(stderr, "Halted...\n"); fflush(stderr);
+			Halt();
 		}
 
 		/* get order */
@@ -6833,20 +6982,67 @@ char **argv;
 		goon = 0;
 		do
 		{
+			if(Interrupt_Requested && !Interrupt_Wakeup)
+			{
+				/* SHUTDOWN : the CPU waits for a wake-up. The timers and
+				   the display go on at real speed (the loop used to spin
+				   as fast as possible, drawing at every turn : the X
+				   server was flooded and the windows did not respond).
+				   The texts are drawn every REFRESH_PERIOD_MS. */
+				double now = NowMs();
+				unsigned long int target;
+
+				if(!shutdown)
+				{
+					shutdown = 1;
+					shutms = now;
+					shutcycles = CYCLES;
+					DeferDrawing = 1;
+				}
+
+				/* after a long pause (input dialog...), do not simulate
+				   all the time elapsed at once */
+				if(now - shutms > SHUTDOWN_MAX_CATCHUP_MS + (CYCLES - shutcycles)
+										/ CYCLES_PER_MS)
+				{
+					shutms = now;
+					shutcycles = CYCLES;
+				}
+
+				target = shutcycles +
+						(unsigned long int)((now - shutms) * CYCLES_PER_MS);
+				while(CYCLES + TIMER2_TICK <= target && !Interrupt_Wakeup
+					  && Interrupt_Requested)
+				{
+					AddToCycles(TIMER2_TICK);
+					UpdateIO();
+				}
+				DisplayCycle(REGISTERS_CYCLES);
+
+				if(now - lastrefresh >= REFRESH_PERIOD_MS)
+				{
+					lastrefresh = now;
+					FlushDeferredDrawing();
+				}
+
+				/* sleep until the next tick or an X event */
+				if(!Interrupt_Wakeup) WaitXEvent(1);
+			}
+			else
+			{
+				if(shutdown) LeaveShutdown(&shutdown);
+
+				/* step by step : wait for an X event instead of spinning */
+				if(WhichMode == 's' && goon == 0) WaitXEvent(REFRESH_PERIOD_MS);
+			}
+
 			c = ProcessXEventsIfNecessary();
 
 			/* the Stop button (or a key) may have been processed here */
-			if(DeferDrawing && WhichMode != 'r')
+			if(!shutdown && DeferDrawing && WhichMode != 'r')
 			{
 				DeferDrawing = 0;
 				FlushDeferredDrawing();
-			}
-
-			if(Interrupt_Requested)
-			{
-				AddToCycles(TIMER2_TICK);
-				DisplayCycle(REGISTERS_CYCLES);
-				UpdateIO();
 			}
 
 			switch(c)
@@ -6863,6 +7059,8 @@ char **argv;
 				)
 				&& WhichMode != 'q'
 			 );
+
+		if(shutdown) LeaveShutdown(&shutdown);
 
 		if(Interrupt_Requested)
 		{
