@@ -2,6 +2,7 @@
 
 # ROM de la HP48 (protégée par le droit d'auteur) et base de données
 rom
+roms/
 *.db
 *.db_r
 *.db_w
@@ -9,6 +10,18 @@ rom
 # Binaires et objets
 *.exe
 *.o
+# exécutables sans extension (macOS, Linux)
+mkdb
+emulator
+odemulator
+Print
+odPrint
+peek
+ExtractObjects
+decompile
+oddecompile
+type
+cru2crp
 
 # Résultats des outils
 Dump_*

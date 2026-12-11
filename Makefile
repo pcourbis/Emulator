@@ -1,7 +1,24 @@
+# Platform detection : X11 location differs between Cygwin/Linux and macOS.
+# Override on the command line if needed, e.g. "make X11DIR=/usr/local".
+UNAME_S:=$(shell uname -s)
+
+ifeq ($(UNAME_S),Darwin)
+# macOS : X11, Xft, fontconfig and freetype come with XQuartz (/opt/X11).
+# "gcc" is Apple clang; "make CC=gcc-16" to use Homebrew GNU gcc.
+X11DIR?=/opt/X11
+XFTINC?=-I$(X11DIR)/include/freetype2
+else
+# Cygwin (and Linux)
+X11DIR?=/usr/X11R6
+XFTINC?=-I/usr/include/freetype2
+endif
+
+# -std=gnu17 : K&R-style code; C23 (default from gcc 15) rejects "f()" redeclarations
 # -flto : lets gcc inline the small db.c accessors into em.c at link time
-OPT=-O2 -flto=auto -I/usr/X11R6/include -L/usr/X11R6/lib # -s -static
+OPT=-std=gnu17 -O2 -flto=auto -I$(X11DIR)/include -L$(X11DIR)/lib # -s -static
 CC=gcc
-XFTINC=-I/usr/include/freetype2
+# used by implicit rules (e.g. type.o has no explicit rule)
+CFLAGS=$(OPT)
 
 
 all:			mkdb emulator Print peek ExtractObjects decompile odPrint oddecompile odemulator type cru2crp

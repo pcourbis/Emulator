@@ -1,6 +1,10 @@
 #include <string.h>
 #include <stdio.h>
+#ifdef __APPLE__
+#include <stdlib.h>	/* no <malloc.h> on macOS */
+#else
 #include <malloc.h>
+#endif
 
 #include "db.h"
 #include "prologues.h"
