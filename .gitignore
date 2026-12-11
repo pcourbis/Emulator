@@ -1,8 +1,6 @@
 # Fichiers de travail locaux, à ne pas publier
 
-# ROM de la HP48 (protégée par le droit d'auteur) et base de données
-rom
-roms/
+# Base de données
 *.db
 *.db_r
 *.db_w

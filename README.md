@@ -22,8 +22,10 @@ Voir <http://www.courbis.fr/spip.php?article82>
 ### Installation
 
 1. Compiler avec `make`.
-2. Installer une copie de la ROM de la HP48 sous forme d'un dump hexadécimal
-   dans le fichier `rom` (`2369B108DAD...`).
+2. Le fichier `rom` contient la ROM de la HP48 sous forme d'un dump
+   hexadécimal (`2369B108DAD...`) ; par défaut c'est la version GX R. Pour en
+   utiliser une autre, copier l'un des fichiers du répertoire `roms/` à sa
+   place (ex. `cp roms/SX/rom_J rom`).
 3. Lancer `mkdb` pour créer les banques de données.
 4. Lancer `emulator` pour lancer l'émulateur.
 
@@ -32,7 +34,7 @@ démarré depuis une fenêtre ayant des droits d'affichage sur le serveur X (le
 mieux est de lancer un terminal depuis le menu X de Cygwin et de démarrer
 l'émulateur dedans).
 
-Les ROM disponibles sont les suivantes :
+Les ROM disponibles (répertoire `roms/`) sont les suivantes :
 
 | Modèle | Versions |
 |---|---|
