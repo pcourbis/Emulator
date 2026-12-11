@@ -258,9 +258,11 @@ Utilisation de l'émulateur
 ==========================
 
   emulator [--zoom n | --max-zoom écran]
+           [--calc-zoom n | --calc-max-zoom écran]
+           [--control-zoom n | --control-max-zoom écran]
 
 --zoom n
-    Agrandit l'affichage n fois. n va de 1 à 3 et peut être décimal
+    Agrandit les deux fenêtres n fois. n va de 1 à 3 et peut être décimal
     (point ou virgule : 2.5 ou 2,5).
 
 --max-zoom écran
@@ -273,13 +275,28 @@ Utilisation de l'émulateur
       5k                       5120x2880
       LxH                      taille quelconque, par exemple 2560x1600
       auto                     taille réelle de l'écran X
-    --zoom et --max-zoom ne peuvent pas être utilisés ensemble. Les deux
-    formes "--option valeur" et "--option=valeur" sont acceptées.
+
+--calc-zoom n, --calc-max-zoom écran
+    Même chose pour la calculatrice seule.
+
+--control-zoom n, --control-max-zoom écran
+    Même chose pour la fenêtre de contrôle seule.
+
+    Une option propre à une fenêtre l'emporte sur --zoom ou --max-zoom, qui
+    s'applique alors seulement à l'autre fenêtre. Par exemple
+    "--max-zoom auto --calc-zoom 1" laisse la calculatrice sans zoom et
+    donne à la fenêtre de contrôle le plus grand zoom qui tient sur l'écran.
+    Avec --max-zoom seul, les deux fenêtres reçoivent le même zoom, le plus
+    grand pour lequel toutes deux tiennent sur l'écran.
+
+    Dans chaque groupe (général, calculatrice, contrôle), les options zoom
+    et max-zoom ne peuvent pas être utilisées ensemble. Les deux formes
+    "--option valeur" et "--option=valeur" sont acceptées.
 
 Zoom de chaque fenêtre :
   - la fenêtre de contrôle (désassemblage, boutons, registres) utilise le
     zoom demandé, décimal compris ;
-  - la calculatrice utilise ce zoom arrondi à l'entier le plus proche, ou
+  - la calculatrice utilise le zoom demandé arrondi à l'entier le plus proche, ou
     moins si elle ne tient pas sur l'écran, pour que chaque pixel de l'écran
     LCD soit un carré de n x n points (1 point en x1, 4 en x2, 9 en x3).
     Le zoom retenu est affiché au lancement ("Calculator window : zoom x3").
@@ -288,9 +305,9 @@ Polices :
   - sans zoom : police bitmap 6x10 ;
   - avec zoom : police lissée (Xft) Liberation Mono, à défaut DejaVu Sans
     Mono ou Source Code Pro, dans la plus grande taille qui tient dans les
-    lignes de texte ; la police choisie est affichée au lancement. Elle est
-    commune à la fenêtre de contrôle et aux touches de la calculatrice, et
-    suit donc le plus petit des deux zooms. Si aucune n'est installée, l'émulateur prend la
+    lignes de texte ; la police choisie est affichée au lancement. Chaque
+    fenêtre a sa propre police, adaptée à son zoom (une seule si les deux
+    zooms donnent la même taille de caractères). Si aucune n'est installée, l'émulateur prend la
     plus grande police bitmap X adaptée (Terminus de préférence).
 
 Fichiers : l'émulateur se lance dans le répertoire de la base (Rom.db,

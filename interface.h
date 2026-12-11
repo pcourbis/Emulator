@@ -22,14 +22,29 @@ extern void EditRegister(int line);	/* em.c : click on a register box */
 extern int DeferDrawing;	/* 1 : texts are drawn by FlushDeferredDrawing */
 extern void FlushDeferredDrawing(void);
 
-extern double Zoom;	/* display magnification factor (--zoom n) */
+extern double Zoom;	/* control window magnification factor */
 
 #define ZOOM_MIN	1.0
 #define ZOOM_MAX	3.0
 
-extern double BestZoomForScreen(int sw, int sh);
-extern void ApplyBestZoom(char *name, int sw, int sh);
-extern int ZoomAuto;	/* --max-zoom auto : zoom computed in CreateWindows */
+/* Zoom requested on the command line, for both windows (--zoom,
+   --max-zoom) or for one of them (--calc-zoom, --calc-max-zoom,
+   --control-zoom, --control-max-zoom). The specific options win over the
+   general ones. Resolved in CreateWindows, once the screen is known. */
+#define ZOOMSPEC_NONE	0	/* not given */
+#define ZOOMSPEC_VALUE	1	/* --xxx-zoom n */
+#define ZOOMSPEC_MAX	2	/* --xxx-max-zoom screen */
+
+struct zoomspec
+{
+	int kind;			/* ZOOMSPEC_xxx */
+	double value;		/* ZOOMSPEC_VALUE : the zoom */
+	int screenauto;		/* ZOOMSPEC_MAX : 1 for "auto" (real screen size) */
+	int width, height;	/* ZOOMSPEC_MAX, not auto : the screen size */
+	char *name;			/* ZOOMSPEC_MAX : screen name, for the messages */
+};
+
+extern struct zoomspec ZoomAll, ZoomCalc, ZoomControl;
 
 #define STATUSLINES	8
 

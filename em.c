@@ -6694,19 +6694,28 @@ void Usage(char *prog)
 {
 	int i;
 
-	fprintf(stderr, "Usage : %s [--zoom n | --max-zoom screen]\n", prog);
-	fprintf(stderr, "  --zoom n           enlarge the display n times (n from %g to %g,\n"
+	fprintf(stderr, "Usage : %s [--zoom n | --max-zoom screen]\n"
+					"        [--calc-zoom n | --calc-max-zoom screen]\n"
+					"        [--control-zoom n | --control-max-zoom screen]\n", prog);
+	fprintf(stderr, "  --zoom n           enlarge both windows n times (n from %g to %g,\n"
 					"                     decimals allowed, e.g. 1.5 or 1,5)\n",
 			ZOOM_MIN, ZOOM_MAX);
-	fprintf(stderr, "  --max-zoom screen  use the biggest zoom that fits on the screen ;\n"
-					"                     screen is auto (size of the current display),\n"
-					"                     WIDTHxHEIGHT (e.g. 2560x1600) or one of :\n"
+	fprintf(stderr, "  --max-zoom screen  use the biggest zoom at which both windows fit\n"
+					"                     on the screen ; screen is auto (size of the\n"
+					"                     current display), WIDTHxHEIGHT (e.g. 2560x1600)\n"
+					"                     or one of :\n"
 					"                    ");
 	for(i=0; ScreenTypes[i].name != NULL; ++i)
 	{
 		fprintf(stderr, " %s", ScreenTypes[i].name);
 	}
 	fprintf(stderr, "\n");
+	fprintf(stderr, "  --calc-zoom n, --calc-max-zoom screen\n"
+					"                     the same for the calculator window only\n"
+					"                     (its zoom is rounded to an integer)\n"
+					"  --control-zoom n, --control-max-zoom screen\n"
+					"                     the same for the control window only\n"
+					"  A window specific option wins over --zoom / --max-zoom.\n");
 	exit(1);
 }
 
@@ -6832,51 +6841,81 @@ double ParseZoom(char *s)
 	return v;
 }
 
-void ParseArguments(argc, argv)
-int argc;
-char **argv;
+/* Option names for each group of zoom options */
+struct zoomoption
 {
-	int i;
+	char *zoom;				/* --xxx-zoom n */
+	char *maxzoom;			/* --xxx-max-zoom screen */
+	struct zoomspec *spec;
+};
+
+struct zoomoption ZoomOptions[] =
+{
+	{ "--zoom",         "--max-zoom",         &ZoomAll },
+	{ "--calc-zoom",    "--calc-max-zoom",    &ZoomCalc },
+	{ "--control-zoom", "--control-max-zoom", &ZoomControl },
+	{ NULL,             NULL,                 NULL }
+};
+
+/* If argv[*i] is one of the zoom options, stores it in its zoomspec and
+   returns 1. Each group (general, calculator, control) may be given only
+   once. */
+static int ParseZoomOption(int argc, char **argv, int *i)
+{
+	struct zoomoption *o;
+	struct zoomspec *z;
 	char *val;
-	int zoomset = 0;
-	int width, height;
 
-	for(i=1; i<argc; ++i)
+	for(o=ZoomOptions; o->zoom != NULL; ++o)
 	{
-		if((val = OptionValue(argc, argv, &i, "--zoom")) != NULL)
-		{
-			if(zoomset) Usage(argv[0]);
-			zoomset = 1;
+		z = o->spec;
 
-			Zoom = ParseZoom(val);
-			if(Zoom < 0)
+		if((val = OptionValue(argc, argv, i, o->zoom)) != NULL)
+		{
+			if(z->kind != ZOOMSPEC_NONE) Usage(argv[0]);
+			z->kind = ZOOMSPEC_VALUE;
+
+			z->value = ParseZoom(val);
+			if(z->value < 0)
 			{
 				fprintf(stderr, "Invalid zoom '%s' : must be a number from %g to %g\n",
 						val, ZOOM_MIN, ZOOM_MAX);
 				exit(1);
 			}
+			return 1;
 		}
-		else if((val = OptionValue(argc, argv, &i, "--max-zoom")) != NULL)
+
+		if((val = OptionValue(argc, argv, i, o->maxzoom)) != NULL)
 		{
-			if(zoomset) Usage(argv[0]);
-			zoomset = 1;
+			if(z->kind != ZOOMSPEC_NONE) Usage(argv[0]);
+			z->kind = ZOOMSPEC_MAX;
+			z->name = val;
 
 			if(StrCaseEqual(val, "auto"))
 			{
 				/* screen size unknown until the display is opened */
-				ZoomAuto = 1;
+				z->screenauto = 1;
 			}
-			else if(ParseScreen(val, &width, &height))
-			{
-				ApplyBestZoom(val, width, height);
-			}
-			else
+			else if(!ParseScreen(val, &z->width, &z->height))
 			{
 				fprintf(stderr, "Unknown screen '%s'\n", val);
 				Usage(argv[0]);
 			}
+			return 1;
 		}
-		else
+	}
+	return 0;
+}
+
+void ParseArguments(argc, argv)
+int argc;
+char **argv;
+{
+	int i;
+
+	for(i=1; i<argc; ++i)
+	{
+		if(!ParseZoomOption(argc, argv, &i))
 		{
 			Usage(argv[0]);
 		}

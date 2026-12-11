@@ -22,14 +22,29 @@ GC mygc;
 Font myfont;
 XFontStruct *myfontstruct = NULL;
 
-/* Antialiased font used when zooming (NULL : core font myfontstruct) */
+/* Antialiased font used when zooming (NULL : core font myfontstruct).
+   myxftfont / myfontstruct / myfont are the current font : the control
+   window one, temporarily replaced by the calculator one while the key
+   labels are drawn (see RedrawKeyText), as the two windows may have
+   different zooms. */
 XftFont *myxftfont = NULL;
 XftDraw *myxftdraw = NULL;
 XftColor myxftcolor;
 
+struct fontset
+{
+	XftFont *xft;		/* antialiased font, or NULL : */
+	XFontStruct *fs;	/* core font */
+};
+
+static struct fontset ControlFont, CalcFont;
+
+static void UseFont(struct fontset *f);
+
 int ControlIconified = 0;
 
-/* Display magnification factor, set by the --zoom option (1 = no zoom).
+/* Control window magnification factor (1 = no zoom), set by --zoom,
+   --max-zoom, --control-zoom or --control-max-zoom.
    It may be a decimal value : every on-screen size below is expressed in
    unzoomed pixels and scaled through ZOOM(), which rounds to the nearest
    pixel. Derived sizes are built from these rounded values, so the layout
@@ -38,18 +53,20 @@ double Zoom = 1.0;
 
 #define ZOOM(v)			((int)((v)*Zoom + 0.5))
 
-/* The calculator window uses an integer zoom : Zoom rounded to the nearest
-   integer, or less if the window would not fit on the screen (see
+/* The calculator window uses an integer zoom : CalcZoomWanted (set by
+   --zoom, --max-zoom, --calc-zoom or --calc-max-zoom) rounded to the
+   nearest integer, or less if the window would not fit on the screen (see
    SetCalcZoom). Every pixel of the LCD is then drawn as a square of
    CalcZoom x CalcZoom screen pixels (1 at x1, 4 at x2, 9 at x3). The
    control window (disassembly, buttons, registers) uses the decimal Zoom. */
 int CalcZoom = 1;
+static double CalcZoomWanted = 1.0;
+
+/* Command line zoom options (see interface.h) */
+struct zoomspec ZoomAll, ZoomCalc, ZoomControl;
 
 #define HZOOM(v)		((v)*CalcZoom)
 
-/* The font is shared by the control window and the calculator keys : it
-   must fit in the smaller of the two zoomed character cells */
-#define FONTCELL(v)		(ZOOM(v) < HZOOM(v) ? ZOOM(v) : HZOOM(v))
 
 #define LCDWIDTH		131		/* LCD size, in calculator pixels */
 #define LCDHEIGTH		64
@@ -156,8 +173,10 @@ int i, j;
 {
 	if(keys[i][j] != 0)
 	{
+		UseFont(&CalcFont);
 		PlcDrawCenteredString(mydisplay, keys[i][j], mygc, keywidth[i][j],
 								keyheigth[i][j], KeyTexts[i][j]);
+		UseFont(&ControlFont);
 	}
 }
 
@@ -971,86 +990,130 @@ static int CalcFits(double cz, int sw, int sh)
 		   h*cz + 2*HP48BORDER <= (int)(sh * SCREEN_USABLE_HEIGTH);
 }
 
-/* Integer zoom of the calculator window : Zoom rounded to the nearest
-   integer, decreased (down to 1) while the window does not fit on the
-   screen. */
+/* Integer zoom of the calculator window : CalcZoomWanted rounded to the
+   nearest integer, decreased (down to 1) while the window does not fit on
+   the screen. */
 static void SetCalcZoom(int sw, int sh)
 {
-	CalcZoom = (int)(Zoom + 0.5);
+	CalcZoom = (int)(CalcZoomWanted + 0.5);
 	if(CalcZoom < 1) CalcZoom = 1;
 
 	while(CalcZoom > 1 && !CalcFits(CalcZoom, sw, sh)) --CalcZoom;
 
-	if((double)CalcZoom != Zoom)
+	if((double)CalcZoom != CalcZoomWanted)
 	{
 		fprintf(stderr, "Calculator window : zoom x%d\n", CalcZoom);
 	}
 }
 
-/* Do both top-level windows, at the current Zoom, fit on a sw x sh screen ?
-   (the calculator window is tested at the decimal Zoom : SetCalcZoom
-   then chooses an integer zoom that fits) */
-static int WindowsFit(int sw, int sh)
-{
-	int uw = (int)(sw * SCREEN_USABLE_WIDTH);
-	int uh = (int)(sh * SCREEN_USABLE_HEIGTH);
-
-	if(CONTROLWIDTH + 2*CBORDER > uw || CONTROLHEIGTH + 2*CBORDER > uh)
-		return 0;
-
-	if(!CalcFits(Zoom, sw, sh))
-		return 0;
-
-	return 1;
-}
-
-/* Biggest zoom in [ZOOM_MIN, ZOOM_MAX], by steps of 0.01, at which both
-   windows fit on a sw x sh screen. Returns 0 if they don't fit even at
-   ZOOM_MIN. */
-double BestZoomForScreen(int sw, int sh)
+/* Does the control window, at the zoom z, fit on a sw x sh screen ? */
+static int ControlFits(double z, int sw, int sh)
 {
 	double saved = Zoom;
-	double best = 0.0;
+	int fits;
+
+	Zoom = z;
+	fits = CONTROLWIDTH + 2*CBORDER <= (int)(sw * SCREEN_USABLE_WIDTH) &&
+		   CONTROLHEIGTH + 2*CBORDER <= (int)(sh * SCREEN_USABLE_HEIGTH);
+	Zoom = saved;
+
+	return fits;
+}
+
+/* Biggest zoom in [ZOOM_MIN, ZOOM_MAX], by steps of 0.01, at which the
+   window tested by fits() fits on a sw x sh screen. Returns 0 if it
+   doesn't fit even at ZOOM_MIN. (The calculator window is tested at a
+   decimal zoom : SetCalcZoom then chooses an integer zoom that fits.) */
+static double BestZoom(int (*fits)(double, int, int), int sw, int sh)
+{
 	int k;
 
 	for(k = (int)(ZOOM_MAX*100 + 0.5); k >= (int)(ZOOM_MIN*100 + 0.5); --k)
 	{
-		Zoom = k / 100.0;
-		if(WindowsFit(sw, sh))
-		{
-			best = Zoom;
-			break;
-		}
+		if(fits(k / 100.0, sw, sh)) return k / 100.0;
 	}
-
-	Zoom = saved;
-	return best;
+	return 0.0;
 }
 
-/* Set Zoom to the biggest value that fits on a sw x sh screen, and report
-   it ("name" is only used in the message). */
-void ApplyBestZoom(char *name, int sw, int sh)
+/* Screen size of a --xxx-max-zoom option */
+static void SpecScreen(struct zoomspec *z, int *sw, int *sh)
 {
-	double z;
-
-	z = BestZoomForScreen(sw, sh);
-
-	if(z <= 0)
+	if(z->screenauto)
 	{
-		fprintf(stderr, "Warning : the windows don't fit on a %dx%d screen"
-				" even without zoom\n", sw, sh);
-		Zoom = ZOOM_MIN;
+		*sw = DisplayWidth(mydisplay, DefaultScreen(mydisplay));
+		*sh = DisplayHeight(mydisplay, DefaultScreen(mydisplay));
 	}
 	else
 	{
-		Zoom = z;
-		fprintf(stderr, "Screen %s (%dx%d) : zoom x%g\n", name, sw, sh, Zoom);
+		*sw = z->width;
+		*sh = z->height;
 	}
 }
 
-/* Set by "--max-zoom auto" : the zoom is computed from the real screen size
-   once the display is opened. */
-int ZoomAuto = 0;
+/* Zoom of a window ("which" : name used in the messages) according to its
+   option z : best (biggest zoom that fits on the screen) is used for
+   ZOOMSPEC_MAX. */
+static double SpecZoom(struct zoomspec *z, double best, char *which)
+{
+	int sw, sh;
+
+	switch(z->kind)
+	{
+	case ZOOMSPEC_VALUE:
+		return z->value;
+
+	case ZOOMSPEC_MAX:
+		SpecScreen(z, &sw, &sh);
+		if(best <= 0)
+		{
+			fprintf(stderr, "Warning : the %s doesn't fit on a %dx%d screen"
+					" even without zoom\n", which, sw, sh);
+			return ZOOM_MIN;
+		}
+		fprintf(stderr, "Screen %s (%dx%d) : %s zoom x%g\n",
+				z->name, sw, sh, which, best);
+		return best;
+	}
+	return 1.0;
+}
+
+/* Set Zoom and CalcZoom from the command line options : for each window,
+   its specific option if given, the general one otherwise. */
+static void ResolveZooms()
+{
+	struct zoomspec *calc = ZoomCalc.kind != ZOOMSPEC_NONE ? &ZoomCalc : &ZoomAll;
+	struct zoomspec *ctl = ZoomControl.kind != ZOOMSPEC_NONE ? &ZoomControl : &ZoomAll;
+	double calcbest = 0.0, ctlbest = 0.0;
+	int sw, sh;
+
+	if(calc->kind == ZOOMSPEC_MAX)
+	{
+		SpecScreen(calc, &sw, &sh);
+		calcbest = BestZoom(CalcFits, sw, sh);
+	}
+	if(ctl->kind == ZOOMSPEC_MAX)
+	{
+		SpecScreen(ctl, &sw, &sh);
+		ctlbest = BestZoom(ControlFits, sw, sh);
+	}
+
+	if(calc == &ZoomAll && ctl == &ZoomAll && ZoomAll.kind == ZOOMSPEC_MAX)
+	{
+		/* --max-zoom alone : the same zoom for both windows, the biggest at
+		   which both of them fit */
+		double best = calcbest < ctlbest ? calcbest : ctlbest;
+
+		Zoom = CalcZoomWanted = SpecZoom(&ZoomAll, best, "windows");
+	}
+	else
+	{
+		CalcZoomWanted = SpecZoom(calc, calcbest, "calculator window");
+		Zoom = SpecZoom(ctl, ctlbest, "control window");
+	}
+
+	SetCalcZoom(DisplayWidth(mydisplay, DefaultScreen(mydisplay)),
+				DisplayHeight(mydisplay, DefaultScreen(mydisplay)));
+}
 
 #define BASEFONT		"6x10"	/* font used without zoom */
 #define BASEFONTPIXELS	10		/* its pixel size */
@@ -1114,11 +1177,11 @@ static int FamilyRank(const char *family)
 	return -1;
 }
 
-/* Load a fixed-width font whose size matches the zoom factor (target size :
-   BASEFONTPIXELS*Zoom pixels, never exceeded). The categories above are
+/* Load a fixed-width font whose size matches the zoom factor z of a window
+   (target size : its zoomed character cell height, never exceeded). The categories above are
    tried in order; in each one the biggest font wins. Falls back to the
    biggest bitmap font found, then to BASEFONT. */
-static XFontStruct *LoadZoomedFont()
+static XFontStruct *LoadZoomedFont(int target, double z)
 {
 	static const char *patterns[] =
 	{
@@ -1127,15 +1190,13 @@ static XFontStruct *LoadZoomedFont()
 		NULL
 	};
 	char **list;
-	int count, i, p, n, px, target, tier, rank, t;
+	int count, i, p, n, px, tier, rank, t;
 	char buf[300], candidate[300];
 	char best[NTIERS][300];
 	int bestpx[NTIERS], bestrank[NTIERS];
 	char *f[XLFDFIELDS];
 	char *chosen = NULL;
 	XFontStruct *fs;
-
-	target = FONTCELL(BASEFONTPIXELS);
 
 	if(target <= BASEFONTPIXELS) return XLoadQueryFont(mydisplay, BASEFONT);
 
@@ -1208,13 +1269,13 @@ static XFontStruct *LoadZoomedFont()
 		fs = XLoadQueryFont(mydisplay, chosen);
 		if(fs != NULL)
 		{
-			fprintf(stderr, "Zoom x%g : using font %s\n", Zoom, chosen);
+			fprintf(stderr, "Zoom x%g : using font %s\n", z, chosen);
 			return fs;
 		}
 	}
 
 	fprintf(stderr, "Zoom x%g : no bigger fixed font found, using %s\n",
-			Zoom, BASEFONT);
+			z, BASEFONT);
 	return XLoadQueryFont(mydisplay, BASEFONT);
 }
 
@@ -1231,19 +1292,17 @@ static const char *XftFamilies[] =
 /* Width of a character cell of BASEFONT */
 #define BASEFONTWIDTH	6
 
-/* Open an antialiased font for the current zoom : the biggest pixel size
-   whose line height and character width fit in the zoomed BASEFONT cell.
+/* Open an antialiased font for the zoom z of a window : the biggest pixel
+   size whose line height and character width fit in its zoomed BASEFONT
+   cell (cellh x cellw).
    Returns NULL without zoom (BASEFONT is sharper at that size) or if none
    of XftFamilies is installed. */
-static XftFont *LoadXftFont(int screen)
+static XftFont *LoadXftFont(int screen, int cellh, int cellw, double z)
 {
-	int f, px, cellh, cellw;
+	int f, px;
 	char name[100];
 	XftFont *font;
 	FcChar8 *family;
-
-	cellh = FONTCELL(BASEFONTPIXELS);
-	cellw = FONTCELL(BASEFONTWIDTH);
 
 	if(cellh <= BASEFONTPIXELS) return NULL;
 
@@ -1269,7 +1328,7 @@ static XftFont *LoadXftFont(int screen)
 			   font->max_advance_width <= cellw)
 			{
 				fprintf(stderr, "Zoom x%g : using font %s (antialiased)\n",
-						Zoom, name);
+						z, name);
 				return font;
 			}
 			XftFontClose(mydisplay, font);
@@ -1294,6 +1353,42 @@ static void AllocXftColor(int screen, unsigned long pixel)
 			DefaultColormap(mydisplay, screen), &rc, &myxftcolor);
 }
 
+/* Load the font of a window whose character cell is cellh x cellw (zoom z,
+   for the messages) : antialiased if possible, core font otherwise */
+static void LoadFontSet(struct fontset *f, int screen, int cellh, int cellw,
+						double z)
+{
+	f->xft = LoadXftFont(screen, cellh, cellw, z);
+	f->fs = NULL;
+	if(f->xft == NULL)
+	{
+		f->fs = LoadZoomedFont(cellh, z);
+		if(f->fs == NULL)
+		{
+			fprintf(stderr, "unable to load font %s...\n", BASEFONT);
+			exit(1);
+		}
+	}
+}
+
+/* Make f the current font (used by PlcDrawString & co) */
+static void UseFont(struct fontset *f)
+{
+	myxftfont = f->xft;
+	myfontstruct = f->fs;
+	if(f->fs != NULL)
+	{
+		myfont = f->fs->fid;
+		XSetFont(mydisplay, mygc, myfont);
+	}
+}
+
+static void FreeFontSet(struct fontset *f)
+{
+	if(f->xft != NULL) XftFontClose(mydisplay, f->xft);
+	if(f->fs != NULL) XFreeFont(mydisplay, f->fs);
+}
+
 void CreateWindows(argc, argv)
 int argc;
 char **argv;
@@ -1311,13 +1406,7 @@ char **argv;
 
 	myscreen = DefaultScreen(mydisplay);
 
-	if(ZoomAuto)
-	{
-		ApplyBestZoom("auto", DisplayWidth(mydisplay, myscreen),
-							  DisplayHeight(mydisplay, myscreen));
-	}
-	SetCalcZoom(DisplayWidth(mydisplay, myscreen),
-				   DisplayHeight(mydisplay, myscreen));
+	ResolveZooms();
 
 	black = WhitePixel(mydisplay, myscreen);
 	white = BlackPixel(mydisplay, myscreen);
@@ -1335,25 +1424,29 @@ char **argv;
 		black, white);
 
 	mygc = XCreateGC(mydisplay, hp48, 0, 0);
-	myxftfont = LoadXftFont(myscreen);
-	if(myxftfont != NULL)
+
+	/* one font per window, each one sized for its zoom */
+	LoadFontSet(&ControlFont, myscreen, ZOOM(BASEFONTPIXELS),
+				ZOOM(BASEFONTWIDTH), Zoom);
+	if(HZOOM(BASEFONTPIXELS) == ZOOM(BASEFONTPIXELS) &&
+	   HZOOM(BASEFONTWIDTH) == ZOOM(BASEFONTWIDTH))
+	{
+		CalcFont = ControlFont;	/* same character cell : shared */
+	}
+	else
+	{
+		LoadFontSet(&CalcFont, myscreen, HZOOM(BASEFONTPIXELS),
+					HZOOM(BASEFONTWIDTH), CalcZoom);
+	}
+
+	if(ControlFont.xft != NULL || CalcFont.xft != NULL)
 	{
 		myxftdraw = XftDrawCreate(mydisplay, hp48,
 				DefaultVisual(mydisplay, myscreen),
 				DefaultColormap(mydisplay, myscreen));
 		AllocXftColor(myscreen, black);
 	}
-	else
-	{
-		myfontstruct = LoadZoomedFont();
-		if(myfontstruct == NULL)
-		{
-			fprintf(stderr, "unable to load font %s...\n", BASEFONT);
-			exit(1);
-		}
-		myfont = myfontstruct->fid;
-		XSetFont(mydisplay, mygc, myfont);
-	}
+	UseFont(&ControlFont);
 	XSetBackground(mydisplay, mygc, white);
 	XSetForeground(mydisplay, mygc, black);
 
@@ -2263,16 +2356,19 @@ int ProcessXEventsIfNecessary()
 void CloseWindows()
 {
 	XFreeGC(mydisplay, mygc);
-	if(myxftfont != NULL)
+	if(myxftdraw != NULL)
 	{
 		int s = DefaultScreen(mydisplay);
 
 		XftDrawDestroy(myxftdraw);
 		XftColorFree(mydisplay, DefaultVisual(mydisplay, s),
 					 DefaultColormap(mydisplay, s), &myxftcolor);
-		XftFontClose(mydisplay, myxftfont);
 	}
-	if(myfontstruct != NULL) XFreeFont(mydisplay, myfontstruct);
+	if(CalcFont.xft != ControlFont.xft || CalcFont.fs != ControlFont.fs)
+	{
+		FreeFontSet(&CalcFont);
+	}
+	FreeFontSet(&ControlFont);
 	XDestroyWindow(mydisplay, hp48);
 	XCloseDisplay(mydisplay);
 }
