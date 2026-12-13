@@ -355,7 +355,7 @@ struct checkbox CheckBoxes[] =
 /* Watermark of the RSTK : horizontal line above the deepest level used
    since the last reset, with the "Reset watermark" button at its end */
 #define WMLINEX			(BOXWIDTH+BOXHMRG)	/* as the texts with a box */
-#define WMLINEWIDTH		ZOOM(110)	/* "*RSTK[7]=00000" + margin */
+#define WMLINEWIDTH		ZOOM(110)	/* "RSTK[7]=00000" + margin */
 #define WMLINEHEIGTH	ZOOM(1)
 #define WMBTNWIDTH		ZOOM(100)	/* 15 characters of 6 points + margin */
 #define WMBTNHEIGTH		TEXTHEIGTH

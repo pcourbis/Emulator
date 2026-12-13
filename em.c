@@ -5768,9 +5768,12 @@ void DisplayState()
 
 	for(i=0;i<8;++i)
 	{
-		/* '*' : value pushed (not the 0 put in by a pop) */
-		sprintf(buffer, "%cRSTK[%d]=%05lX", RSTK_Used[i] ? '*' : ' ',
-				i, Registres_RSTK[i]);
+		/* Only a pushed value is shown : the 0 put in by a pop (or by a
+		   reset) stays 0 for the emulator but is displayed as empty */
+		if(RSTK_Used[i])
+			sprintf(buffer, "RSTK[%d]=%05lX", i, Registres_RSTK[i]);
+		else
+			sprintf(buffer, "RSTK[%d]=", i);
 		WriteTextIntoTextWidgets(REGISTERS_RSTK7+7-i, buffer);
 	}
 

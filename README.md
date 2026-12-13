@@ -364,8 +364,12 @@ fautive (comme sur un point d'arrêt) et le message
 `Stack overflow at <adresse> : RSTK value <valeur> lost` est affiché dans la
 zone de désassemblage et sur la sortie d'erreur.
 
-**Affichage de la RSTK :** une `*` devant `RSTK[n]` indique que le niveau
-contient une valeur poussée. Un trait horizontal (watermark) marque
+**Affichage de la RSTK :** seules les valeurs poussées (GOSUB, RSTK=C,
+interruption, saisie manuelle…) sont affichées. Le `00000` inséré en haut de
+la pile lors d'un dépilage reste `00000` pour l'émulateur mais n'est pas
+affiché (`RSTK[n]=` vide), ce qui le distingue d'un `00000` poussé
+volontairement. Après un lancement ou un Reset CPU, tous les niveaux sont
+donc vides. Un trait horizontal (watermark) marque
 l'utilisation maximale de la pile depuis le dernier reset : il est placé
 au-dessus du niveau le plus profond atteint (sous `RSTK[0]` si rien n'a été
 poussé, au-dessus de `RSTK[7]` si la pile a été pleine). Le bouton
@@ -544,7 +548,7 @@ documentation des outils (voir les sections ci-dessus), case à cocher
 « Autorelease keys » dans la fenêtre de supervision, fenêtre de saisie
 (OK / CANCEL, curseur, flèches, contrôle des chiffres), modification de tous
 les registres, correction du tracé de courbes (mode décimal), case à cocher
-« Stop on stack overflow », valeurs poussées (`*`), watermark de la RSTK avec
+« Stop on stack overflow », valeurs poussées (seules affichées), watermark de la RSTK avec
 indication « Exhausted » et dernière valeur perdue, bouton « Reset CPU »,
 boutons sur deux lignes, fenêtre de contrôle réactive pendant un SHUTDOWN,
 correction du blocage quand le compteur de cycles diminue (Reset CPU ou
